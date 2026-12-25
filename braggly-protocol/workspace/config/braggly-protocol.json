@@ -13,7 +13,6 @@
       "hosts": [],
       "label": "executor:bra",
       "workspace": "~/projekty/braggly",
-      "branch": null,
       "dev": {
         "frontend": "https://bragglydev.kielak.com",
         "backend": "https://bragglybackenddev.kielak.com"
@@ -26,7 +25,6 @@
       "hosts": ["lai-agent", "lima-lai-agent"],
       "label": "executor:brao",
       "workspace": "~/projekty-opencode/braggly",
-      "branch": "lai/development",
       "dev": {
         "frontend": "https://braggly-lai.kielak.com",
         "backend": "https://bragglybackend-lai.kielak.com"
@@ -60,7 +58,7 @@
     "protocol": {
       "repo_key": "backend",
       "repo": "kielak1/braggly",
-      "branch": "testy",
+      "branch": "lai-control",
       "path": "braggly-protocol",
       "companion_paths": [".github/ISSUE_TEMPLATE"]
     },

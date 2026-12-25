@@ -61,23 +61,23 @@ który już wykonuje `pull`.
 
 Protokół (instrukcje, skrypty, konfiguracja, dokumentacja, testy, szablony
 Issue i raporty) jest wersjonowany w `kielak1/braggly` na istniejącej gałęzi
-`testy` w katalogu `braggly-protocol/`. Instalacja i aktualizacja odbywa się z
+`lai-control` w katalogu `braggly-protocol/`. Instalacja i aktualizacja odbywa się z
 zawartości GitHuba.
 
 OpenCode (`brao`, VM Linux, workspace `~/projekty-opencode/braggly`):
 
 ```bash
 ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
-curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
-  | python3 - --root "$ROOT" --ref testy
+curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/lai-control/braggly-protocol/install.py \
+  | python3 - --root "$ROOT" --ref lai-control
 ```
 
 Codex (`bra`, Mac Studio, workspace `~/projekty/braggly`):
 
 ```bash
 ROOT="${BRAGGLY_ROOT:-$HOME/projekty/braggly}"
-curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
-  | python3 - --root "$ROOT" --ref testy
+curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/lai-control/braggly-protocol/install.py \
+  | python3 - --root "$ROOT" --ref lai-control
 ```
 
 Kolejne aktualizacje (lokalny instalator pobrany przy pierwszej instalacji):
@@ -94,7 +94,7 @@ w `.braggly/protocol-version.json` i nie dotyka kodu aplikacji, plików `.env*`,
 konfiguracji dostawców modeli. Domyślny `--root` to na macOS
 `~/projekty/braggly`, a na VM Linux `~/projekty-opencode/braggly`. Szczegółowe
 opcje i weryfikacja: [`INSTALL-FROM-GITHUB.md`](INSTALL-FROM-GITHUB.md). Gałąź
-`testy` jest istniejącą gałęzią testową (fast-forward, bez force); `prod`,
+`lai-control` jest gałęzią sterującą protokołu (fast-forward, bez force); `prod`,
 `main` i `dev` pozostają nietknięte.
 
 ## 3. Komendy diagnostyczne (tylko odczyt)
@@ -289,7 +289,7 @@ Nie uruchamiaj `git clean`, `git reset --hard`, `git stash`, `git rebase`,
 | `BRAGGLY BLOCKED` przy starcie `brao` | preflight/pull nie przeszedł; napraw środowisko/konflikt i uruchom alias ponownie |
 | `braggly-sync.py` kod `2` / `blocked: true` | plan zablokowany (konflikt, nieznany lokalny kod, sekret, plik chroniony, rozbieżna historia, PROD bez zgody); nie obchodź blokady, zgłoś właścicielowi |
 | `PROD_CONSENT_REQUIRED` / `PROD_APPLY_FORBIDDEN` | brak osobnej zgody właściciela na PROD albo próba apply w trybie PROD; mechanizm nie zmienia PROD i nie wdraża |
-| `protocol.update_available: true` | protokół na `testy` jest nowszy; zaktualizuj przez `scripts/braggly-protocol-install.py --ref testy` oddzielnie od synchronizacji aplikacji |
+| `protocol.update_available: true` | protokół na `lai-control` jest nowszy; zaktualizuj przez `scripts/braggly-protocol-install.py --ref lai-control` oddzielnie od synchronizacji aplikacji |
 | `opencode` nie widzi pluginu | sprawdź `.opencode/opencode.jsonc` (absolutna ścieżka) i `OPENCODE_CONFIG`; nie testuj promptem modelu bez dyspozycji |
 | Codex/codex-ds nie reaguje na `bra` | sprawdź, czy pracujesz w `~/projekty/braggly` z `AGENTS.md` i czy wpisano dokładnie `bra`; uruchom ręcznie `python3 scripts/braggly-bra-trigger.py --root "$PWD" --message bra` tylko do diagnostyki, bez omijania protokołu |
 
@@ -315,7 +315,7 @@ Nie uruchamiaj `git clean`, `git reset --hard`, `git stash`, `git rebase`,
    `dev-secrets/`, plików chronionych lub stashy. Zablokowanego planu nie
    obchodź — zgłoś blokadę/wyjaśnij stan z właścicielem.
 6. Protokół aktualizuj oddzielnie przez `scripts/braggly-protocol-install.py`
-   (`--ref testy`); nigdy nie mieszaj commitów protokołu z kodem aplikacji.
+   (`--ref lai-control`); nigdy nie mieszaj commitów protokołu z kodem aplikacji.
 7. PROD wymaga osobnej zgody właściciela: `--mode prod` bez
    `--owner-consent-prod BRA-...` → blokada `PROD_CONSENT_REQUIRED`; `--apply`
    w trybie PROD → `PROD_APPLY_FORBIDDEN`. Mechanizm nie pushuje i nie wdraża;

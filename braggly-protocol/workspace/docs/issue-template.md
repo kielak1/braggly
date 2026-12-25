@@ -29,7 +29,6 @@ szablonu GitHub UI `.github/ISSUE_TEMPLATE/braggly-dispatch-bra.md` albo
   "scope": "Opisz dokładnie, co ma zostać zrobione, w których repozytoriach i jakich plikach. Wskaż, czego nie wolno zmieniać.",
   "acceptance": "Testy jednostkowe/lint/build przechodzą. DEV zwraca oczekiwany wynik. Raport zawiera SHA i wyniki weryfikacji. Brak zmian w PROD i brak nieśledzonych plików w commitach.",
   "permissions": "Edycja backend/ i frontend/, commit lokalny na istniejącej gałęzi, restart własnych usług DEV. Zakaz: git push, nowe gałęzie, PR, zmiany PROD, modyfikacja local-ai-platform, ujawnianie sekretów.",
-  "base_branch": "lai/development",
   "prod_approved": false
 }
 ```
@@ -46,8 +45,8 @@ szablonu GitHub UI `.github/ISSUE_TEMPLATE/braggly-dispatch-bra.md` albo
 - [ ] `owner_approved` ma wartość `true` (boolean).
 - [ ] `repos` zawiera tylko `backend` i/lub `frontend`.
 - [ ] `scope`, `acceptance`, `permissions` są niepuste i jednoznaczne.
-- [ ] Dla `brao`: `base_branch` równa się `lai/development` (dla `bra` można
-      pominąć lub wskazać istniejącą gałąź lokalną).
+- [ ] Dla obu wykonawców pomiń `base_branch`; przy jednym repozytorium można
+      podać `prod` (backend) albo `main` (frontend).
 - [ ] Etykiety Issue: dokładnie jedna `executor:bra` albo `executor:brao`
       oraz dokładnie jedna `status:approved`.
 - [ ] Dla danego wykonawcy nie ma innej aktywnej dyspozycji
@@ -57,16 +56,16 @@ szablonu GitHub UI `.github/ISSUE_TEMPLATE/braggly-dispatch-bra.md` albo
       (`--owner-consent-prod`), a mechanizm synchronizacji nigdy nie wdraża.
 - [ ] Przed zadaniem aplikacyjnym wykonawca uruchomi plan
       `scripts/braggly-sync.py` (backend `origin/prod`, frontend `origin/main`;
-      protokół oddzielnie na `testy`) i nie obejdzie blokady (`kod 2`).
+      protokół oddzielnie na `lai-control`) i nie obejdzie blokady (`kod 2`).
 
 ## Typowe warianty
 
 - **Codex / codex-ds (Mac):** `"executor": "bra"`, etykiety `executor:bra` +
-  `status:approved`, `base_branch` pominięte albo istniejąca gałąź lokalna.
+  `status:approved`, `base_branch` pominięte.
   Uruchomienie: `bra` (istniejący alias otwiera sesję tmux w `~/projekty/braggly`),
   ręcznie uruchom `codex` albo `codex-ds`, w agencie wpisz dokładnie `bra`.
 - **OpenCode (VM):** `"executor": "brao"`, etykiety `executor:brao` +
-  `status:approved`, `base_branch: "lai/development"`. Uruchomienie: alias
+  `status:approved`, `base_branch` pominięte. Uruchomienie: alias
   `brao` (auto-pull w wrapperze) albo ręcznie `opencode` + prompt `brao`.
 
 ## Po wykonaniu
@@ -78,7 +77,7 @@ szablonu GitHub UI `.github/ISSUE_TEMPLATE/braggly-dispatch-bra.md` albo
    właściciela; wykonawca nigdy nie zamyka Issue.
 4. Kolejny wykonawca samodzielnie uruchamia plan/apply `scripts/braggly-sync.py`
    (lokalnie; źródła backend `origin/prod`, frontend `origin/main`; protokół
-   oddzielnie przez instalator z `testy`) i raportuje własne DEV URL/SHA.
+   oddzielnie przez instalator z `lai-control`) i raportuje własne DEV URL/SHA.
    Synchronizacja kodu do innych środowisk oraz PROD odbywa się wyłącznie
    według decyzji i procedury właściciela po akceptacji (szczegóły w
    `docs/operations.md`).

@@ -48,13 +48,13 @@ skryptem Pythona wywoływanym przez agenta, bez zależności od `codex`,
 
 - Workspace Braggly na Macu: `~/projekty/braggly` (z katalogami `backend/` i
   `frontend/`). Potwierdź przez `pwd` po wejściu aliasem `bra`.
-- Pliki protokołu są wersjonowane w `kielak1/braggly` na gałęzi `testy`
+- Pliki protokołu są wersjonowane w `kielak1/braggly` na gałęzi `lai-control`
   (`braggly-protocol/`) i instalowane na Macu z GitHuba — bez ręcznego
   kopiowania z VM:
   ```bash
   ROOT="${BRAGGLY_ROOT:-$HOME/projekty/braggly}"
-  curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
-    | python3 - --root "$ROOT" --ref testy
+  curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/lai-control/braggly-protocol/install.py \
+    | python3 - --root "$ROOT" --ref lai-control
   ```
   Domyślny workspace instalatora na macOS to `~/projekty/braggly`; można też
   jawnie ustawić `BRAGGLY_ROOT` lub `--root`. Instalator zapisuje `AGENTS.md`,
@@ -67,11 +67,8 @@ skryptem Pythona wywoływanym przez agenta, bez zależności od `codex`,
 - `python3` (z modułami standardowymi), `git`, `gh` zalogowany z dostępem do
   `kielak1/braggly`, `tmux` oraz wybrany przez użytkownika agent `codex` albo
   `codex-ds` w `PATH` (protokół nie wymaga konkretnego z nich).
-- Istniejące lokalne gałęzie robocze w `backend/` i `frontend/`; nie twórz
-  nowych gałęzi. `branch` dla `bra` w config jest `null` — protokół nie wymusza
-  nazwy gałęzi, ale zapisze ją w komentarzu przejęcia i raporcie. Jeśli
-  właściciel chce sztywnej walidacji gałęzi, może ustawić `branch` w config po
-  potwierdzeniu nazwy (decyzja właściciela).
+- Lokalne gałęzie robocze: backend `prod` (śledzi `origin/prod`), frontend
+  `main` (śledzi `origin/main`). Protokół waliduje je dla obu wykonawców.
 
 Instalator z GitHuba **nie nadpisuje** lokalnych plików DEV Maca:
 `frontend/next.config.mjs`, `frontend/.env.local`, plików `backend/.env*`,

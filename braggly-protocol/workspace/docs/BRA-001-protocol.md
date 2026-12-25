@@ -26,7 +26,7 @@ operacyjne (codzienna praca, instalacja, raportowanie) znajdują się w
    modyfikujemy `local-ai-platform`, centralnego mechanizmu LAI ani PROD.
    Zaakceptowane źródła kodu aplikacji to backend `origin/prod` i frontend
    `origin/main`; protokół jest wersjonowany i publikowany oddzielnie w
-   `braggly-protocol/` na gałęzi `testy`. Mechanizm synchronizacji
+   `braggly-protocol/` na gałęzi `lai-control`. Mechanizm synchronizacji
    (`scripts/braggly-sync.py`) działa wyłącznie lokalnie (plan/apply), nie
    pushuje i nie wdraża; zmiana PROD wymaga osobnej zgody właściciela.
 6. Wartości sekretów (`.env*`, `dev-secrets/*`, klucze API, tokeny, hasła) nigdy
@@ -36,8 +36,8 @@ operacyjne (codzienna praca, instalacja, raportowanie) znajdują się w
 
 | Wykonawca | Aliases / wyzwalacz | Host / platforma | Agent | Workspace | Gałąź robocza | DEV |
 |---|---|---|---|---|---|---|
-| `bra` | alias `bra` (tylko tmux, zarządzany przez użytkownika) + prompt `bra` w agencie (`scripts/braggly-bra-trigger.py`) | Mac Studio (Darwin) | `codex` albo `codex-ds` (wybór użytkownika, niezależnie od dostawcy modelu) | `~/projekty/braggly` | istniejąca gałąź lokalna; `branch: null` w config (potwierdzana w handoffie) | `https://bragglydev.kielak.com`, `https://bragglybackenddev.kielak.com` |
-| `brao` | alias `brao` (wrapper auto-pull) + prompt `brao` w OpenCode (plugin `braggly-dispatch`) | VM Lima `lai-agent` / `lima-lai-agent` (Linux) | OpenCode | `~/projekty-opencode/braggly` (VM: `/home/tadek.guest/projekty-opencode/braggly`) | `lai/development` | `https://braggly-lai.kielak.com` (port 4001), `https://bragglybackend-lai.kielak.com` (port 8092) |
+| `bra` | alias `bra` (tylko tmux, zarządzany przez użytkownika) + prompt `bra` w agencie (`scripts/braggly-bra-trigger.py`) | Mac Studio (Darwin) | `codex` albo `codex-ds` (wybór użytkownika, niezależnie od dostawcy modelu) | `~/projekty/braggly` | backend `prod`, frontend `main` | `https://bragglydev.kielak.com`, `https://bragglybackenddev.kielak.com` |
+| `brao` | alias `brao` (wrapper auto-pull) + prompt `brao` w OpenCode (plugin `braggly-dispatch`) | VM Lima `lai-agent` / `lima-lai-agent` (Linux) | OpenCode | `~/projekty-opencode/braggly` (VM: `/home/tadek.guest/projekty-opencode/braggly`) | backend `prod`, frontend `main` | `https://braggly-lai.kielak.com` (port 4001), `https://bragglybackend-lai.kielak.com` (port 8092) |
 
 Repozytoria aplikacyjne:
 
@@ -70,8 +70,7 @@ Issue dyspozycji zawiera **jeden** blok JSON w ogrodzeniu `braggly-dispatch`:
   "repos": ["backend", "frontend"],
   "scope": "Zwięzły opis zakresu prac...",
   "acceptance": "Kryteria odbioru...",
-  "permissions": "Dozwolone operacje i granice...",
-  "base_branch": "lai/development"
+  "permissions": "Dozwolone operacje i granice..."
 }
 ```
 ````
@@ -88,7 +87,7 @@ Wymagane pola (walidacja w `parse_dispatch_body`):
 | `scope` | niepusty tekst zakresu |
 | `acceptance` | niepusty tekst kryteriów odbioru |
 | `permissions` | niepusty tekst dozwolonych operacji |
-| `base_branch` | opcjonalnie poprawna nazwa gałęzi; dla `brao` musi równać się `lai/development`, dla `bra` może wskazać gałąź lub zostać pominięta |
+| `base_branch` | opcjonalnie dla jednego repozytorium: `prod` dla backendu, `main` dla frontendu; przy obu repozytoriach pomiń |
 | `prod_approved` | opcjonalnie boolean (osobna zgoda właściciela na PROD); samo `true` nie uruchamia zmian PROD i nie zastępuje `--owner-consent-prod` w mechanizmie synchronizacji |
 
 Zasady walidacji:
@@ -183,7 +182,7 @@ domyślnie wykrywa platformę/host z konfiguracji) i działa wyłącznie lokalni
   protokołu są zachowywane, a źródło modyfikujące ścieżki protokołu blokuje
   synchronizację (`source_mixes_protocol`);
 - aktualizacja protokołu odbywa się wyłącznie przez
-  `scripts/braggly-protocol-install.py` z gałęzi `testy`; wynik planu podaje
+  `scripts/braggly-protocol-install.py` z gałęzi `lai-control`; wynik planu podaje
   `protocol.update_available` i podpowiedź instalatora, ale synchronizacja
   aplikacji nigdy nie podmienia plików protokołu.
 
@@ -431,7 +430,7 @@ Kompletna implementacja protokołu (instrukcje `AGENTS.md` i
 `AGENTS.opencode.md`, skrypty CLI/start/synchronizacji/wyzwalaczy/aliasu
 `brao`, konfiguracja, dokumentacja, testy, szablony Issue i raporty) jest
 wersjonowana w publicznym
-repozytorium `kielak1/braggly` na istniejącej gałęzi `testy`, w katalogu
+repozytorium `kielak1/braggly` na istniejącej gałęzi `lai-control`, w katalogu
 `braggly-protocol/`. Wybór gałęzi i weryfikacja braku wdrożenia produkcyjnego
 (w tym odrzucenie `dev` z powodu powiązania z Railway) są opisane w
 [`INSTALL-FROM-GITHUB.md`](INSTALL-FROM-GITHUB.md). `prod` i `main` pozostają
@@ -447,8 +446,8 @@ macOS `~/projekty/braggly` (Codex / codex-ds), VM Linux
 # Mac (bra): ~/projekty/braggly
 # VM (brao): ~/projekty-opencode/braggly
 ROOT="${BRAGGLY_ROOT:-$HOME/projekty/braggly}"   # VM: ustaw odpowiednią ścieżkę
-curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
-  | python3 - --root "$ROOT" --ref testy
+curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/lai-control/braggly-protocol/install.py \
+  | python3 - --root "$ROOT" --ref lai-control
 # kolejna aktualizacja:
 python3 "$ROOT/scripts/braggly-protocol-install.py" --root "$ROOT"
 ```

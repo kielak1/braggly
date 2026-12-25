@@ -211,9 +211,8 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict[str, Any]:
         if cfg["label"] in labels_seen:
             raise ProtocolError(f"Zdublowana etykieta wykonawcy: {cfg['label']!r}.")
         labels_seen.add(cfg["label"])
-        branch = cfg.get("branch")
-        if branch is not None and not _valid_branch_name(branch):
-            raise ProtocolError(f"Nieprawidłowa gałąź wykonawcy {executor_id!r}: {branch!r}.")
+        if cfg.get("branch") is not None:
+            raise ProtocolError("Gałąź określa sync.accepted_sources dla każdego repozytorium.")
         workspace = cfg.get("workspace")
         if workspace is not None and (
             not isinstance(workspace, str)
@@ -347,7 +346,8 @@ def validate_instruction_files(root: Path, config: dict[str, Any], executor: str
         "braggly-start.py",
         "braggly-brao-trigger.py",
         "kielak1/braggly",
-        "lai/development",
+        "origin/prod",
+        "origin/main",
     )
     missing_opencode = [item for item in required_opencode if item not in opencode_text]
     if missing_opencode:
@@ -568,11 +568,11 @@ def build_issue_context(
     status = status_label_to_name[status_label]
 
     dispatch_branch = dispatch.get("base_branch")
-    config_branch = config["executors"][executor].get("branch")
-    if dispatch_branch is not None and config_branch and dispatch_branch != config_branch:
+    branches = {config["sync"]["accepted_sources"][key] for key in dispatch["repos"]}
+    if dispatch_branch is not None and branches != {dispatch_branch}:
         raise ProtocolError(
             f"Dyspozycja Issue #{number} wskazuje base_branch={dispatch_branch!r}, "
-            f"a skonfigurowana gałąź wykonawcy {executor!r} to {config_branch!r}."
+            f"a wymagane gałęzie repozytoriów to {sorted(branches)!r}; dla obu repozytoriów pomiń base_branch."
         )
 
     title = issue.get("title")
@@ -873,7 +873,6 @@ def snapshot_repos(
     config: dict[str, Any],
     *,
     repos: list[str] | None = None,
-    expected_branch: str | None = None,
 ) -> dict[str, dict[str, Any]]:
     keys = list(repos) if repos is not None else list(config["repos"].keys())
     result: dict[str, dict[str, Any]] = {}
@@ -881,7 +880,8 @@ def snapshot_repos(
         if key not in config["repos"]:
             raise ProtocolError(f"Nieznane repozytorium w konfiguracji: {key!r}.")
         result[key] = repo_snapshot(
-            root, key, config["repos"][key], expected_branch=expected_branch
+            root, key, config["repos"][key],
+            expected_branch=config["sync"]["accepted_sources"][key]
         )
     return result
 
@@ -893,13 +893,8 @@ def validate_workspace(
     *,
     full_snapshot: bool = False,
 ) -> dict[str, Any] | None:
-    cfg = config["executors"][executor]
-    expected_branch = cfg.get("branch")
-    if full_snapshot:
-        return snapshot_repos(root, config, expected_branch=expected_branch)
-    for key, repo_cfg in config["repos"].items():
-        repo_snapshot(root, key, repo_cfg, expected_branch=expected_branch)
-    return None
+    snapshot = snapshot_repos(root, config)
+    return snapshot if full_snapshot else None
 
 
 def validate_commit_sha(
@@ -1193,8 +1188,7 @@ class BragglyProtocol:
             "status_label": ctx.status_label,
             "owner_approved": ctx.dispatch.get("owner_approved"),
             "repos": ctx.dispatch.get("repos"),
-            "base_branch": ctx.dispatch.get("base_branch")
-            or self.config["executors"][ctx.executor].get("branch"),
+            "base_branch": ctx.dispatch.get("base_branch"),
             "labels": ctx.labels,
             "claim_id": claim["attrs"].get("claim_id") if claim else None,
             "claim_host": claim["attrs"].get("host") if claim else None,
@@ -1309,8 +1303,7 @@ class BragglyProtocol:
             "executor": ctx.executor,
             "state": ctx.status,
             "closed": ctx.closed,
-            "base_branch": ctx.dispatch.get("base_branch")
-            or self.config["executors"][ctx.executor].get("branch"),
+            "base_branch": ctx.dispatch.get("base_branch"),
         }
 
     def claim(
@@ -1543,7 +1536,7 @@ class BragglyProtocol:
             else None
         )
         dispatch = ctx.dispatch
-        base_branch = dispatch.get("base_branch") or cfg.get("branch")
+        base_branch = dispatch.get("base_branch")
         result: dict[str, Any] = {
             "schema": dispatch["schema"],
             "project": self.config.get("project", PROJECT),
@@ -2157,7 +2150,7 @@ def build_report_body(
         f"- **Stan raportu**: `{state}`",
         f"- **Status Issue po raporcie**: `{'status:review' if state == 'reported' else 'status:blocked'}`",
         f"- **Repozytoria z dyspozycji**: {', '.join(dispatch['repos'])}",
-        f"- **Gałąź bazowa**: `{dispatch.get('base_branch') or 'zgodnie z konfiguracją wykonawcy'}`",
+        f"- **Gałąź bazowa**: `{dispatch.get('base_branch') or 'backend prod / frontend main'}`",
         "",
         "## Zakres z aktualnej dyspozycji",
         "",
@@ -2444,8 +2437,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "repos":
             executor = protocol._resolve_executor(args.executor)  # noqa: SLF001
             protocol._check_env(executor)  # noqa: SLF001
-            cfg = config["executors"][executor]
-            snapshot = snapshot_repos(root, config, expected_branch=cfg.get("branch"))
+            snapshot = snapshot_repos(root, config)
             print(json.dumps(snapshot, indent=2, ensure_ascii=False))
             return 0
         if args.command == "setup-labels":

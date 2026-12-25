@@ -2,7 +2,7 @@
 
 Ten katalog zawiera kompletną implementację protokołu komunikacyjnego
 Braggly BRA-001, wersjonowaną w repozytorium `kielak1/braggly` na istniejącej
-gałęzi `testy`:
+gałęzi `lai-control`:
 
 - `install.py` — instalator i aktualizator protokołu pobierający snapshot z
   GitHuba (biblioteka standardowa Pythona, bez tokenów i sekretów),
@@ -23,8 +23,8 @@ gałęzi `testy`:
 # Mac (Codex / codex-ds, bra): ROOT="$HOME/projekty/braggly"
 # VM (OpenCode, brao):          ROOT="$HOME/projekty-opencode/braggly"
 ROOT="${BRAGGLY_ROOT:-$HOME/projekty/braggly}"
-curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
-  | python3 - --root "$ROOT" --ref testy
+curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/lai-control/braggly-protocol/install.py \
+  | python3 - --root "$ROOT" --ref lai-control
 ```
 
 Przepływ pracy z Codexem (`bra`): istniejący alias użytkownika
@@ -52,7 +52,7 @@ plików RC powłok.
 
 Synchronizacja zaakceptowanego kodu aplikacji (`scripts/braggly-sync.py`) jest
 oddzielona od protokołu: źródła to backend `origin/prod` i frontend
-`origin/main`, a protokół pozostaje w `braggly-protocol/` na gałęzi `testy`.
+`origin/main`, a protokół pozostaje w `braggly-protocol/` na gałęzi `lai-control`.
 Skrypt domyślnie tylko planuje (odczytowo), blokuje konflikty, nieznany lokalny
 kod, zmiany sekretów/plików chronionych i rozbieżne historie bez utraty danych,
 nie pushuje i nie wdraża. PROD wymaga osobnej zgody właściciela
@@ -63,7 +63,7 @@ własne DEV URL/SHA.
 ## Dokumentacja
 
 - [`workspace/docs/INSTALL-FROM-GITHUB.md`](workspace/docs/INSTALL-FROM-GITHUB.md)
-  — instalacja, aktualizacja, weryfikacja i uzasadnienie wyboru gałęzi `testy`,
+  — instalacja, aktualizacja, weryfikacja i uzasadnienie wyboru gałęzi `lai-control`,
 - [`workspace/docs/BRA-001-protocol.md`](workspace/docs/BRA-001-protocol.md)
   — kontrakt Issue, CLI, claim, raporty i ograniczenia gwarancji,
 - [`workspace/docs/operations.md`](workspace/docs/operations.md) — obsługa

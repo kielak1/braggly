@@ -21,8 +21,7 @@ assignees: ""
   "repos": ["backend", "frontend"],
   "scope": "Opisz dokładnie, co ma zostać zrobione, w których repozytoriach i jakich plikach. Wskaż, czego nie wolno zmieniać.",
   "acceptance": "Testy jednostkowe/lint/build przechodzą. DEV zwraca oczekiwany wynik. Raport zawiera SHA i wyniki weryfikacji. Brak zmian w PROD i brak nieśledzonych plików w commitach.",
-  "permissions": "Edycja backend/ i frontend/, commit lokalny na istniejącej gałęzi lai/development, restart własnych usług DEV. Zakaz: git push, nowe gałęzie, PR, zmiany PROD, modyfikacja local-ai-platform, ujawnianie sekretów.",
-  "base_branch": "lai/development"
+  "permissions": "Edycja backend/ i frontend/, commit lokalny na prod (backend) lub main (frontend), restart własnych usług DEV. Zakaz: git push, nowe gałęzie, PR, zmiany PROD, modyfikacja local-ai-platform, ujawnianie sekretów."
 }
 ```
 

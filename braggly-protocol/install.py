@@ -2,7 +2,7 @@
 """Instalator i aktualizator protokołu Braggly BRA-001 z GitHuba.
 
 Pobiera katalog `braggly-protocol/workspace/` z repozytorium GitHub
-(`kielak1/braggly`, domyślnie gałąź `testy`) i instaluje wyłącznie pliki
+(`kielak1/braggly`, domyślnie gałąź `lai-control`) i instaluje wyłącznie pliki
 protokołu w katalogu workspace Braggly. Nie modyfikuje kodu aplikacji,
 repozytoriów backend/frontend ani plików sekretów/konfiguracji DEV.
 
@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 DEFAULT_REPO = "kielak1/braggly"
-DEFAULT_REF = "testy"
+DEFAULT_REF = "lai-control"
 
 
 def default_root(platform_name: str | None = None) -> str:
@@ -398,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="braggly-protocol-install.py",
         description=(
             "Instaluje/aktualizuje protokół Braggly BRA-001 z GitHuba "
-            "(kielak1/braggly, domyślnie gałąź testy) w katalogu workspace."
+            "(kielak1/braggly, domyślnie gałąź lai-control) w katalogu workspace."
         ),
     )
     parser.add_argument(

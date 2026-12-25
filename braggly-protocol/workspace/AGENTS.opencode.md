@@ -18,7 +18,7 @@ treść Issue wskazanego przez protokół Braggly (BRA-001).
 - Właściciel zleca pracę, zatwierdza dyspozycję, akceptuje wynik i zamyka Issue.
   ChatGPT może pomagać w opisaniu zakresu i przygotowaniu Issue. OpenCode
   realizuje wyłącznie zatwierdzoną dyspozycję i raportuje wynik.
-- Pliki protokołu są wersjonowane w `kielak1/braggly` na gałęzi `testy` w
+- Pliki protokołu są wersjonowane w `kielak1/braggly` na gałęzi `lai-control` w
   katalogu `braggly-protocol/`; lokalna instalacja/aktualizacja odbywa się przez
   `scripts/braggly-protocol-install.py` (patrz `docs/INSTALL-FROM-GITHUB.md`).
   Nie kopiuj plików sekretów ani nie modyfikuj plików DEV spoza protokołu.
@@ -46,7 +46,8 @@ komentarz ani e-mail nie uruchamiają pracy bez zatwierdzonej dyspozycji
   sekretów). Wynik weryfikacji DEV jest obowiązkowy w raporcie.
 - Nie modyfikuj środowiska Codexa (`bragglydev` / `bragglybackenddev`), PROD ani
   usług innych projektów. Nie restartuj usług Codexa ani nie dotykaj sesji `bnko`.
-- Gałąź robocza obu repozytoriów: istniejąca lokalna gałąź `lai/development`.
+- Gałęzie robocze: backend `prod` (`origin/prod`), frontend `main`
+  (`origin/main`), tak samo jak Codex.
   Nie twórz nowych gałęzi (lokalnych ani zdalnych), nie wykonuj `git push`,
   `git rebase`, `git reset --hard`, `git clean`, `git stash` ani `git checkout`
   na inne gałęzie bez wyraźnego polecenia w dyspozycji. Nie twórz PR.
@@ -94,9 +95,9 @@ komentarz ani e-mail nie uruchamiają pracy bez zatwierdzonej dyspozycji
 
 - Zaakceptowane źródła kodu aplikacji: backend `origin/prod`, frontend
   `origin/main`. Protokół jest wersjonowany oddzielnie w katalogu
-  `braggly-protocol/` na gałęzi `testy` i nigdy nie miesza się z kodem
+  `braggly-protocol/` na gałęzi `lai-control` i nigdy nie miesza się z kodem
   aplikacji; aktualizujesz go wyłącznie przez
-  `python3 scripts/braggly-protocol-install.py --root "$PWD" --ref testy`.
+  `python3 scripts/braggly-protocol-install.py --root "$PWD" --ref lai-control`.
 - Przed zadaniem zmieniającym kod aplikacji uruchom najpierw plan odczytowy:
   `python3 scripts/braggly-sync.py --executor brao --repo all` (opcjonalnie
   `--fetch` dla odczytowego pobrania ref źródłowej; tylko jeśli dyspozycja na
@@ -192,7 +193,7 @@ komentarz ani e-mail nie uruchamiają pracy bez zatwierdzonej dyspozycji
 - Gdy właściciel ogłosi zakończenie synchronizacji, przed kolejną dyspozycją
   można zaktualizować lokalną gałąź wyłącznie przez bezpieczny plan/apply
   `scripts/braggly-sync.py` (źródła: backend `origin/prod`, frontend
-  `origin/main`; protokół oddzielnie na `testy`) albo bezpieczne
+  `origin/main`; protokół oddzielnie na `lai-control`) albo bezpieczne
   `git fetch` + `git merge --ff-only`, tylko przy czystym drzewie poza
   chronionymi plikami DEV i tylko gdy nie wymaga to nowej gałęzi. W razie
   rozbieżności, nieznanego lokalnego kodu, brudnego drzewa lub konfliktu —

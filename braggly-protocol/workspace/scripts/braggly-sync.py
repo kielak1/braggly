@@ -6,7 +6,7 @@ Skrypt działa wyłącznie lokalnie na kopiach roboczych ``backend/`` i
 
 - źródło zaakceptowanego kodu: backend ``origin/prod``, frontend ``origin/main``
   (mapowanie w ``config/braggly-protocol.json`` -> ``sync.accepted_sources``),
-- protokół jest wersjonowany osobno w ``braggly-protocol/`` na gałęzi ``testy``
+- protokół jest wersjonowany osobno w ``braggly-protocol/`` na gałęzi ``lai-control``
   i nigdy nie jest mieszany z kodem aplikacji,
 - lokalne pliki DEV (``frontend/next.config.mjs``, ``frontend/globals.css``,
   ``frontend/.env.local``), katalog ``dev-secrets/`` oraz stashe Git są
@@ -48,7 +48,6 @@ CONFIG_SCHEMA = "braggly-protocol-config-v1"
 SYNC_SCHEMA = "braggly-sync-config-v1"
 HEX40_RE = re.compile(r"[0-9a-f]{40}")
 DISPATCH_ID_RE = re.compile(r"BRA-[A-Za-z0-9._-]+")
-FORBIDDEN_LOCAL_BRANCHES = {"prod", "main", "master", "dev", "testy"}
 
 
 class SyncError(RuntimeError):
@@ -160,8 +159,8 @@ def validate_sync_config(config: dict[str, Any]) -> dict[str, Any]:
         raise SyncError("sync.protocol.repo_key musi wskazywać skonfigurowane repozytorium.")
     if protocol.get("repo") != repos[protocol_repo_key].get("repo"):
         raise SyncError("sync.protocol.repo musi zgadzać się z repozytorium repo_key.")
-    if protocol.get("branch") != "testy":
-        raise SyncError("sync.protocol.branch musi wynosić 'testy'.")
+    if protocol.get("branch") != "lai-control":
+        raise SyncError("sync.protocol.branch musi wynosić 'lai-control'.")
     if protocol.get("path") != "braggly-protocol":
         raise SyncError("sync.protocol.path musi wynosić 'braggly-protocol'.")
     companions = protocol.get("companion_paths", [])
@@ -542,12 +541,22 @@ def _protocol_info(
         info["branch_sha"] = branch_sha
         remote_tree = _rev_parse(repo_path, f"{branch_sha}:{protocol['path']}")
         if remote_tree:
-            info["update_available"] = (not tree) or (remote_tree != tree)
+            metadata = repo_path.parent / ".braggly" / "protocol-version.json"
+            try:
+                installed = json.loads(metadata.read_text(encoding="utf-8"))
+                installed_sha = installed.get("commit_sha") if isinstance(installed, dict) else None
+            except (OSError, ValueError):
+                installed_sha = None
+            if isinstance(installed_sha, str) and HEX40_RE.fullmatch(installed_sha):
+                info["installed_sha"] = installed_sha
+                info["update_available"] = installed_sha != branch_sha
+            else:
+                info["update_available"] = (not tree) or (remote_tree != tree)
         else:
             info["update_available"] = None
     if info["update_available"]:
         info["update_hint"] = (
-            "python3 scripts/braggly-protocol-install.py --root <workspace> --ref testy"
+            "python3 scripts/braggly-protocol-install.py --root <workspace> --ref lai-control"
         )
     return info
 
@@ -672,7 +681,7 @@ def _plan_repo(
 
     local_branch = _git_text(path, ["branch", "--show-current"])
     plan["local_branch"] = local_branch or None
-    expected_branch = config["executors"][executor].get("branch")
+    expected_branch = source_branch
     if not local_branch:
         reasons.append(_reason("detached_head", f"repozytorium {repo_key} nie jest na lokalnej gałęzi"))
     elif expected_branch and local_branch != expected_branch:
@@ -680,13 +689,6 @@ def _plan_repo(
             _reason(
                 "wrong_local_branch",
                 f"repozytorium {repo_key} jest na gałęzi {local_branch!r}, oczekiwano {expected_branch!r}",
-            )
-        )
-    elif not expected_branch and local_branch in FORBIDDEN_LOCAL_BRANCHES:
-        reasons.append(
-            _reason(
-                "forbidden_local_branch",
-                f"repozytorium {repo_key} nie może synchronizować bezpośrednio gałęzi źródłowej/protokołu {local_branch!r}",
             )
         )
 
@@ -1445,7 +1447,7 @@ def main(argv: list[str] | None = None) -> int:
         description=(
             "Bezpieczna lokalna synchronizacja zaakceptowanego kodu Braggly "
             "(backend origin/prod, frontend origin/main) z ochroną plików DEV, "
-            "sekretów, stashy i rozdzieleniem protokołu (galaz testy)."
+            "sekretów, stashy i rozdzieleniem protokołu (galaz lai-control)."
         ),
     )
     parser.add_argument(

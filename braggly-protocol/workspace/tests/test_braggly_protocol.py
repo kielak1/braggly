@@ -85,7 +85,8 @@ def git(path: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def init_repo(path: Path, repo: str, branch: str = "lai/development") -> str:
+def init_repo(path: Path, repo: str, branch: str | None = None) -> str:
+    branch = branch or ("main" if repo.endswith("-frontend") else "prod")
     path.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ["git", "init", "-q", "-b", branch, str(path)],
@@ -200,7 +201,6 @@ def make_dispatch(**overrides):
         "scope": "Zakres testowy: dodaj plik testowy i zweryfikuj DEV.",
         "acceptance": "Testy przechodzą; DEV zwraca oczekiwany wynik.",
         "permissions": "Edycja backend/ i frontend/; bez push i bez zmian PROD.",
-        "base_branch": "lai/development",
     }
     data.update(overrides)
     return data
@@ -477,7 +477,7 @@ class ParsingAndConfigTests(ProtocolTestCase):
         self.assertEqual(
             sync_cfg["accepted_sources"], {"backend": "prod", "frontend": "main"}
         )
-        self.assertEqual(sync_cfg["protocol"]["branch"], "testy")
+        self.assertEqual(sync_cfg["protocol"]["branch"], "lai-control")
         self.assertIn("next.config.mjs", sync_cfg["protected_paths"]["frontend"])
         self.assertIn("src/styles/globals.css", sync_cfg["protected_paths"]["frontend"])
         self.assertIn(".env.local", sync_cfg["protected_paths"]["frontend"])
@@ -1145,14 +1145,14 @@ class RepoAndDoctorTests(ProtocolTestCase):
     def test_preflight_and_dirty_snapshot(self) -> None:
         preflight = self.protocol.preflight("brao")
         self.assertEqual(preflight["executor"], "brao")
-        self.assertEqual(preflight["repos"]["backend"]["branch"], "lai/development")
+        self.assertEqual(preflight["repos"]["backend"]["branch"], "prod")
         self.assertFalse(preflight["repos"]["backend"]["dirty"])
         self.assertFalse(preflight["repos"]["frontend"]["dirty"])
         self.assertEqual(self.api.calls, [])
 
         (self.root / "frontend" / "README.md").write_text("zmieniony\n", encoding="utf-8")
         (self.root / "frontend" / ".env.local").write_text("tajne=1\n", encoding="utf-8")
-        snapshot = dispatch.snapshot_repos(self.root, CONFIG, expected_branch="lai/development")
+        snapshot = dispatch.snapshot_repos(self.root, CONFIG)
         frontend = snapshot["frontend"]
         self.assertTrue(frontend["dirty"])
         self.assertIn("README.md", frontend["modified_files"])
@@ -1169,9 +1169,9 @@ class RepoAndDoctorTests(ProtocolTestCase):
                 self.root,
                 "backend",
                 CONFIG["repos"]["backend"],
-                expected_branch="lai/development",
+                expected_branch="prod",
             )
-        git(self.root / "backend", "checkout", "-q", "lai/development")
+        git(self.root / "backend", "checkout", "-q", "prod")
         # Zły origin
         git(self.root / "backend", "remote", "set-url", "origin", "https://github.com/obcy/repo.git")
         with self.assertRaises(ProtocolError):
@@ -1179,7 +1179,7 @@ class RepoAndDoctorTests(ProtocolTestCase):
                 self.root,
                 "backend",
                 CONFIG["repos"]["backend"],
-                expected_branch="lai/development",
+                expected_branch="prod",
             )
         # Brak katalogu repo
         empty = Path(self._tmp.name) / "empty"
@@ -1215,7 +1215,7 @@ class RepoAndDoctorTests(ProtocolTestCase):
 
     def test_doctor_offline_cli(self) -> None:
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        with mock.patch.object(dispatch.platform_module, "system", return_value="Linux"), mock.patch.object(dispatch.socket, "gethostname", return_value="lai-agent"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             code = dispatch.main(
                 ["--root", str(self.root), "doctor", "--executor", "brao", "--offline"]
             )
@@ -1234,14 +1234,14 @@ class RepoAndDoctorTests(ProtocolTestCase):
 
     def test_repos_cli(self) -> None:
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        with mock.patch.object(dispatch.platform_module, "system", return_value="Linux"), mock.patch.object(dispatch.socket, "gethostname", return_value="lai-agent"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             code = dispatch.main(
                 ["--root", str(self.root), "repos", "--executor", "brao"]
             )
         self.assertEqual(code, 0)
         payload = json.loads(out.getvalue())
         self.assertEqual(set(payload), {"backend", "frontend"})
-        self.assertEqual(payload["backend"]["branch"], "lai/development")
+        self.assertEqual(payload["backend"]["branch"], "prod")
 
 
 class TriggerAndStartupTests(unittest.TestCase):
@@ -1793,7 +1793,7 @@ class SyncTests(unittest.TestCase):
             "protocol local v1",
         )
         self.backend_protocol = protocol_backend
-        git(self.backend, "update-ref", "refs/remotes/origin/testy", protocol_backend)
+        git(self.backend, "update-ref", "refs/remotes/origin/lai-control", protocol_backend)
 
         # Frontend: chroniony next.config.mjs, src/styles/globals.css, .env.local,
         # śledzone pliki .env.* (sekretne) oraz stash.
@@ -2309,7 +2309,7 @@ class SyncTests(unittest.TestCase):
             {"braggly-protocol/README.md": "# protocol remote v2\n"},
             "protocol remote update",
         )
-        git(self.backend, "update-ref", "refs/remotes/origin/testy", new_protocol)
+        git(self.backend, "update-ref", "refs/remotes/origin/lai-control", new_protocol)
         source_app = self.advance_source(
             self.backend,
             "refs/remotes/origin/prod",
@@ -2483,12 +2483,13 @@ class SyncTests(unittest.TestCase):
         result = syncmod.sync_workspace(self.root, self.config, executor="brao")
         self.assertTrue(result["blocked"])
         self.assertIn("wrong_local_branch", self.codes(result))
-        git(self.frontend, "checkout", "-q", "lai/development")
-
-        git(self.frontend, "checkout", "-q", "-b", "main")
         result = syncmod.sync_workspace(self.root, self.config, executor="bra")
         self.assertTrue(result["blocked"])
-        self.assertIn("forbidden_local_branch", self.codes(result))
+        self.assertIn("wrong_local_branch", self.codes(result))
+        git(self.frontend, "checkout", "-q", "main")
+        for executor in ("bra", "brao"):
+            result = syncmod.sync_workspace(self.root, self.config, executor=executor)
+            self.assertTrue(result["ok"], result["reasons"])
 
 
 PROTOCOL_INSTALLER = ROOT / "scripts" / "braggly-protocol-install.py"
@@ -2552,7 +2553,7 @@ class ProtocolInstallerTests(unittest.TestCase):
                 target.write_text(content, encoding="utf-8")
 
             first = self.run_installer(
-                "--root", str(root), "--source-dir", str(source), "--ref", "testy"
+                "--root", str(root), "--source-dir", str(source), "--ref", "lai-control"
             )
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertIn("CREATE AGENTS.md", first.stdout)
@@ -2580,7 +2581,7 @@ class ProtocolInstallerTests(unittest.TestCase):
             )
             self.assertEqual(metadata["schema"], "braggly-protocol-install-v1")
             self.assertEqual(metadata["source_repo"], "kielak1/braggly")
-            self.assertEqual(metadata["source_ref"], "testy")
+            self.assertEqual(metadata["source_ref"], "lai-control")
             self.assertTrue(metadata["source"].startswith("local:"))
             self.assertIsNone(metadata["commit_sha"])
             self.assertIn("AGENTS.md", metadata["managed_files"])
@@ -2682,7 +2683,7 @@ class ProtocolInstallerTests(unittest.TestCase):
 
         def fake_github_json(url: str) -> dict:
             calls.append(url)
-            if url == "https://api.github.com/repos/kielak1/braggly/commits/testy":
+            if url == "https://api.github.com/repos/kielak1/braggly/commits/lai-control":
                 return {"sha": commit_sha}
             if url == (
                 f"https://api.github.com/repos/kielak1/braggly/git/trees/{commit_sha}?recursive=1"
@@ -2706,7 +2707,7 @@ class ProtocolInstallerTests(unittest.TestCase):
             protocol_installer, "_http_get", side_effect=fake_http_get
         ):
             files, installer_bytes, resolved_sha = protocol_installer._fetch_from_github(
-                "kielak1/braggly", "testy"
+                "kielak1/braggly", "lai-control"
             )
 
         self.assertEqual(resolved_sha, commit_sha)
@@ -2717,7 +2718,7 @@ class ProtocolInstallerTests(unittest.TestCase):
             protocol_installer.default_root("linux").endswith("/projekty-opencode/braggly")
         )
         self.assertEqual(
-            calls[0], "https://api.github.com/repos/kielak1/braggly/commits/testy"
+            calls[0], "https://api.github.com/repos/kielak1/braggly/commits/lai-control"
         )
         self.assertEqual(
             calls[1],
