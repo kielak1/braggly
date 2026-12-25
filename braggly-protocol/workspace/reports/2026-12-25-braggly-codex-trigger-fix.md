@@ -107,10 +107,40 @@ pracy z OpenCode:
 | `python3 scripts/braggly-dispatch.py doctor --executor brao --offline` | PASS | `ok: true`; environment pokazuje `workspace=~/projekty-opencode/braggly` |
 | Instalator protokołu na tymczasowym workspace (`--source-dir backend`, `--dry-run` i instalacja) | PASS | utworzono **20** plików (18 plików workspace, w tym nowy wyzwalacz i nowy raport + `scripts/braggly-protocol-install.py` + `.opencode/opencode.jsonc`); pliki chronione `frontend/next.config.mjs`, `frontend/.env.local`, `backend/.env`, `dev-secrets/*` oraz `.zshrc` z aliasem `bra` nienaruszone; ponowne uruchomienie: `bez_zmian=20` |
 | Testy w zainstalowanym workspace tymczasowym | PASS | 57 testów offline OK |
-| Publikacja na gałęzi `testy` | do uzupełnienia | wynik pushu, SHA i weryfikacja GitHub poniżej |
+| Instalacja z GitHuba na tymczasowym workspace (dokładny SHA `1ed7d9304b44…`, `--ref 1ed7d93…`) | PASS | utworzono **20** plików; `source=github:kielak1/braggly@1ed7d93…`, `commit_sha=1ed7d9304b4405cb784bfac194c1a518f6447520`; pliki chronione i `.zshrc` z aliasem `bra` nienaruszone; aktualizator idempotentny (`bez_zmian=20`); 57 testów w zainstalowanym workspace OK; weryfikator `bra` OK |
+| Weryfikacja pushu: `git ls-remote`, GitHub API, Deployments API, Actions API | PASS | `refs/heads/testy = 1ed7d9304b4405cb784bfac194c1a518f6447520` (fast-forward `7da3515..1ed7d93`, bez force); `prod=592a8e5`, `main=1c0acac`, `dev=8b5182d` bez zmian; deploymenty: nadal **30**, **0** dla `1ed7d9304b44…`; Actions runs: **0** |
+| Publikacja raportu (kolejny commit na `testy`) | PASS | raport i `docs/INSTALL-FROM-GITHUB.md` zaktualizowane o wynik publikacji; końcowy SHA gałęzi `testy` podany w podsumowaniu wdrożenia |
 
 ## 5. Publikacja
 
-Publikacja na istniejącej gałęzi `testy` w katalogu `braggly-protocol/`
-zostanie potwierdzona po pushu; raport zostanie zaktualizowany o SHA commitów,
-wynik weryfikacji GitHub Deployments/Actions oraz instalacji z GitHuba.
+- Repozytorium: [`kielak1/braggly`](https://github.com/kielak1/braggly)
+- Gałąź: [`testy`](https://github.com/kielak1/braggly/tree/testy)
+- Katalog dystrybucji:
+  [`braggly-protocol/`](https://github.com/kielak1/braggly/tree/testy/braggly-protocol)
+- Commit implementacyjny:
+  [`1ed7d9304b4405cb784bfac194c1a518f6447520`](https://github.com/kielak1/braggly/commit/1ed7d9304b4405cb784bfac194c1a518f6447520)
+  — korekta mechanizmu uruchamiania Codexa (wyzwalacz `bra`, weryfikator zamiast
+  instalatora aliasu, ścieżka `~/projekty/braggly`, dokumentacja, testy,
+  instalator i raport).
+- Raport w repo:
+  [`braggly-protocol/workspace/reports/2026-12-25-braggly-codex-trigger-fix.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/reports/2026-12-25-braggly-codex-trigger-fix.md)
+- Nowy wyzwalacz:
+  [`braggly-protocol/workspace/scripts/braggly-bra-trigger.py`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/scripts/braggly-bra-trigger.py)
+- Zaktualizowane instrukcje:
+  [`AGENTS.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/AGENTS.md),
+  [`AGENTS.opencode.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/AGENTS.opencode.md)
+- Instalacja z GitHuba (dokładny SHA dla powtarzalności; URL gałęzi `testy`
+  może być chwilowo buforowany przez CDN do 5 minut):
+
+```bash
+# Mac (bra): ROOT="$HOME/projekty/braggly"
+# VM (brao): ROOT="$HOME/projekty-opencode/braggly"
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty/braggly}"
+SHA=1ed7d9304b4405cb784bfac194c1a518f6447520
+curl -fsSL "https://raw.githubusercontent.com/kielak1/braggly/$SHA/braggly-protocol/install.py" \
+  | python3 - --root "$ROOT" --ref "$SHA"
+```
+
+Po instalacji na Macu: `sh "$ROOT/scripts/braggly-install-bra.sh" --root "$ROOT" --dry-run`
+(weryfikacja bez modyfikacji aliasu/RC/konfiguracji dostawców), następnie
+`bra` → ręcznie `codex` albo `codex-ds` → w agencie `bra`.

@@ -201,6 +201,17 @@ Protokół jest publikowany na istniejącej gałęzi `testy` repozytorium
   `commit_sha = 549186d3699dae439c37769922980229eceb05db` i pozostawiło
   nienaruszone pliki chronione; drugie uruchomienie lokalnego instalatora
   było idempotentne (`bez_zmian=18`).
+- **Korekta mechanizmu uruchamiania Codexa (2026-12-25):** commit
+  `1ed7d9304b4405cb784bfac194c1a518f6447520` (fast-forward
+  `7da3515..1ed7d93`, bez force) dodał wyzwalacz `bra` dla działającego agenta,
+  zamienił `braggly-install-bra.sh` na weryfikator bez modyfikacji aliasu/RC,
+  ustawił workspace Maca `~/projekty/braggly` i zachował OpenCode `brao` bez
+  zmian. Weryfikacja: 57 testów offline PASS; instalacja z GitHuba po pełnym
+  SHA utworzyła 20 plików, pliki chronione i `.zshrc` z aliasem `bra` pozostały
+  nienaruszone, aktualizator idempotentny (`bez_zmian=20`); deploymenty nadal
+  30 (0 dla nowego commita), Actions `total_count = 0`; `prod`, `main`, `dev`
+  bez zmian. Pełny opis:
+  [`../reports/2026-12-25-braggly-codex-trigger-fix.md`](../reports/2026-12-25-braggly-codex-trigger-fix.md).
 
 ## 6. Powiązane pliki w repozytorium
 
