@@ -46,6 +46,9 @@ def _load_module(name: str, path: Path):
 dispatch = _load_module("braggly_dispatch_tests", DISPATCH_PATH)
 trigger = _load_module("braggly_brao_trigger_tests", TRIGGER_PATH)
 startup = _load_module("braggly_start_tests", START_PATH)
+protocol_installer = _load_module(
+    "braggly_protocol_install_tests", ROOT / "scripts" / "braggly-protocol-install.py"
+)
 
 ProtocolError = dispatch.ProtocolError
 ConflictError = dispatch.ConflictError
@@ -1672,6 +1675,74 @@ class ProtocolInstallerTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Brak wymaganych plików", result.stderr)
             self.assertFalse((root / "AGENTS.md").exists())
+
+    def test_github_fetch_uses_tree_endpoint_and_resolved_commit_sha(self) -> None:
+        commit_sha = "a" * 40
+        entries = [
+            {
+                "path": f"braggly-protocol/workspace/{rel}",
+                "type": "blob",
+                "sha": f"{i + 1:040x}",
+            }
+            for i, rel in enumerate(sorted(protocol_installer.REQUIRED_FILES))
+        ]
+        entries.extend(
+            [
+                {"path": "braggly-protocol/install.py", "type": "blob", "sha": "b" * 40},
+                {"path": "braggly-protocol/workspace", "type": "tree", "sha": "c" * 40},
+                {"path": "backend/src/Main.java", "type": "blob", "sha": "d" * 40},
+                {"path": ".github/ISSUE_TEMPLATE/braggly-dispatch-bra.md", "type": "blob", "sha": "e" * 40},
+            ]
+        )
+        calls: list[str] = []
+
+        def fake_github_json(url: str) -> dict:
+            calls.append(url)
+            if url == "https://api.github.com/repos/kielak1/braggly/commits/testy":
+                return {"sha": commit_sha}
+            if url == (
+                f"https://api.github.com/repos/kielak1/braggly/git/trees/{commit_sha}?recursive=1"
+            ):
+                return {"sha": "f" * 40, "truncated": False, "tree": entries}
+            raise AssertionError(f"Nieoczekiwany URL API: {url}")
+
+        def fake_http_get(url: str, *, accept: str | None = None) -> bytes:
+            calls.append(url)
+            prefix = (
+                f"https://raw.githubusercontent.com/kielak1/braggly/{commit_sha}/"
+            )
+            if url == prefix + "braggly-protocol/install.py":
+                return b"#!/usr/bin/env python3\n"
+            if url.startswith(prefix + "braggly-protocol/workspace/"):
+                rel = url[len(prefix + "braggly-protocol/workspace/") :]
+                return (ROOT / rel).read_bytes()
+            raise AssertionError(f"Nieoczekiwany URL pliku: {url}")
+
+        with mock.patch.object(protocol_installer, "_github_json", side_effect=fake_github_json), mock.patch.object(
+            protocol_installer, "_http_get", side_effect=fake_http_get
+        ):
+            files, installer_bytes, resolved_sha = protocol_installer._fetch_from_github(
+                "kielak1/braggly", "testy"
+            )
+
+        self.assertEqual(resolved_sha, commit_sha)
+        self.assertEqual(installer_bytes, b"#!/usr/bin/env python3\n")
+        self.assertEqual(set(files), set(protocol_installer.REQUIRED_FILES))
+        self.assertEqual(
+            calls[0], "https://api.github.com/repos/kielak1/braggly/commits/testy"
+        )
+        self.assertEqual(
+            calls[1],
+            f"https://api.github.com/repos/kielak1/braggly/git/trees/{commit_sha}?recursive=1",
+        )
+        self.assertTrue(
+            all(
+                url.startswith(
+                    f"https://raw.githubusercontent.com/kielak1/braggly/{commit_sha}/braggly-protocol/"
+                )
+                for url in calls[2:]
+            )
+        )
 
 
 if __name__ == "__main__":

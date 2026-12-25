@@ -145,7 +145,7 @@ def _fetch_from_github(repo: str, ref: str) -> tuple[dict[str, bytes], bytes, st
     )
     if tree.get("truncated"):
         raise InstallerError("Drzewo GitHuba jest ucięte; nie mogę bezpiecznie pobrać protokołu.")
-    entries = tree.get("entries")
+    entries = tree.get("tree")
     if not isinstance(entries, list):
         raise InstallerError("GitHub nie zwrócił listy plików drzewa.")
 
