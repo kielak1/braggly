@@ -7,7 +7,10 @@ protokołu w katalogu workspace Braggly. Nie modyfikuje kodu aplikacji,
 repozytoriów backend/frontend ani plików sekretów/konfiguracji DEV.
 
 Skrypt jest samowystarczalny (tylko biblioteka standardowa Pythona) i działa
-zarówno na VM Linux, jak i na macOS.
+zarówno na VM Linux, jak i na macOS. Domyślny workspace zależy od systemu:
+macOS — ``~/projekty/braggly`` (Codex / codex-ds), VM Linux —
+``~/projekty-opencode/braggly`` (OpenCode). Skrypt nie modyfikuje aliasów
+powłoki, plików RC ani konfiguracji dostawców modeli.
 """
 
 from __future__ import annotations
@@ -28,7 +31,16 @@ from pathlib import Path
 
 DEFAULT_REPO = "kielak1/braggly"
 DEFAULT_REF = "testy"
-DEFAULT_ROOT = str(Path.home() / "projekty-opencode" / "braggly")
+
+
+def default_root(platform_name: str | None = None) -> str:
+    """Domyślny workspace Braggly: Mac ``~/projekty/braggly``, VM ``~/projekty-opencode/braggly``."""
+    system = platform_name or sys.platform
+    dirname = "projekty" if system == "darwin" else "projekty-opencode"
+    return str(Path.home() / dirname / "braggly")
+
+
+DEFAULT_ROOT = default_root()
 PROTOCOL_DIR_NAME = "braggly-protocol"
 WORKSPACE_PREFIX = f"{PROTOCOL_DIR_NAME}/workspace/"
 INSTALLER_REPO_PATH = f"{PROTOCOL_DIR_NAME}/install.py"
@@ -59,6 +71,7 @@ REQUIRED_FILES = {
     "config/braggly-protocol.json",
     "scripts/braggly-dispatch.py",
     "scripts/braggly-start.py",
+    "scripts/braggly-bra-trigger.py",
     "scripts/braggly-brao-trigger.py",
     "scripts/braggly-install-brao-alias.sh",
     "scripts/braggly-install-bra.sh",
@@ -387,7 +400,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--root",
         default=os.environ.get("BRAGGLY_ROOT", DEFAULT_ROOT),
-        help=f"katalog workspace Braggly (domyślnie: {DEFAULT_ROOT})",
+        help=(
+            "katalog workspace Braggly (domyślnie na macOS ~/projekty/braggly, "
+            "na VM Linux ~/projekty-opencode/braggly; można też ustawić BRAGGLY_ROOT)"
+        ),
     )
     parser.add_argument("--repo", default=DEFAULT_REPO, help=f"repozytorium GitHub (domyślnie {DEFAULT_REPO})")
     parser.add_argument(

@@ -29,10 +29,10 @@ operacyjne (codzienna praca, instalacja, raportowanie) znajdują się w
 
 ## 2. Wykonawcy, repozytoria i DEV
 
-| Wykonawca | Aliases | Host / platforma | Agent | Gałąź robocza | DEV |
-|---|---|---|---|---|---|
-| `bra` | `bra` | Mac Studio (Darwin) | Codex | istniejąca gałąź lokalna; `branch: null` w config (potwierdzana w handoffie) | `https://bragglydev.kielak.com`, `https://bragglybackenddev.kielak.com` |
-| `brao` | `brao` | VM Lima `lai-agent` / `lima-lai-agent` (Linux) | OpenCode | `lai/development` | `https://braggly-lai.kielak.com` (port 4001), `https://bragglybackend-lai.kielak.com` (port 8092) |
+| Wykonawca | Aliases / wyzwalacz | Host / platforma | Agent | Workspace | Gałąź robocza | DEV |
+|---|---|---|---|---|---|---|
+| `bra` | alias `bra` (tylko tmux, zarządzany przez użytkownika) + prompt `bra` w agencie (`scripts/braggly-bra-trigger.py`) | Mac Studio (Darwin) | `codex` albo `codex-ds` (wybór użytkownika, niezależnie od dostawcy modelu) | `~/projekty/braggly` | istniejąca gałąź lokalna; `branch: null` w config (potwierdzana w handoffie) | `https://bragglydev.kielak.com`, `https://bragglybackenddev.kielak.com` |
+| `brao` | alias `brao` (wrapper auto-pull) + prompt `brao` w OpenCode (plugin `braggly-dispatch`) | VM Lima `lai-agent` / `lima-lai-agent` (Linux) | OpenCode | `~/projekty-opencode/braggly` (VM: `/home/tadek.guest/projekty-opencode/braggly`) | `lai/development` | `https://braggly-lai.kielak.com` (port 4001), `https://bragglybackend-lai.kielak.com` (port 8092) |
 
 Repozytoria aplikacyjne:
 
@@ -137,7 +137,7 @@ Plik: `scripts/braggly-dispatch.py` (wywoływany z katalogu workspace lub przez
 | `status --issue N` / `status --executor brao` | pełny stan Issue z claimem/raportem albo lista Issue |
 | `validate --issue N [--json]` | walidacja kontraktu Issue i wypisanie stanu |
 | `find-active --executor brao` | szuka jedynej aktywnej dyspozycji (bez claimu) |
-| `pull --executor brao` | `find-active` + `claim` + `handoff` (używane przez alias) |
+| `pull --executor brao` | `find-active` + `claim` + `handoff` (używane przez alias/wyzwalacz) |
 | `handoff --issue N --dispatch-id D --claim-id C --executor brao` | zweryfikowany zakres i JSON dla aktywnego claimu |
 | `claim --issue N --executor brao` | przejęcie `approved → in-progress` lub wznowienie własnego claimu |
 | `report --issue N --state reported\|blocked --claim-id C --executor brao ...` | publikacja raportu w Issue + kopia w `reports/` + zmiana statusu |
@@ -147,9 +147,9 @@ Plik: `scripts/braggly-dispatch.py` (wywoływany z katalogu workspace lub przez
 Kody wyjścia CLI: `0` — sukces, `1` — błąd protokołu/walidacji, `2` — konflikt
 wymagający decyzji właściciela.
 
-## 6. Pobieranie dyspozycji po uruchomieniu aliasu
+## 6. Pobieranie dyspozycji: OpenCode (`brao`) i Codex (`bra`)
 
-### OpenCode (`brao`, VM)
+### OpenCode (`brao`, VM) — bez zmian
 
 Alias `brao` jest instalowany przez `scripts/braggly-install-brao-alias.sh`
 (blok markera w `~/.bashrc` i `~/.zshrc`). Funkcja powłoki:
@@ -167,7 +167,7 @@ OPENCODE_DISABLE_AUTOUPDATE=true SHELL=/bin/bash \
 python3 scripts/braggly-start.py --executor brao --hold-on-error
 ```
 
-Wrapper `scripts/braggly-start.py`:
+Wrapper `scripts/braggly-start.py` obsługuje wyłącznie `brao`:
 
 1. wykonuje preflight (platforma/host, instrukcje, repozytoria i gałąź);
 2. wywołuje `pull`: znajduje aktywną dyspozycję, przejmuje ją lub wznawia
@@ -182,23 +182,62 @@ Wrapper `scripts/braggly-start.py`:
 Dodatkowo pasywny plugin OpenCode
 `.opencode/plugins/braggly-dispatch/index.ts` (rejestrowany w
 `.opencode/opencode.jsonc` ścieżką absolutną) nasłuchuje promptu. Wpisanie w
-OpenCode **dokładnie** `brao` uruchamia `scripts/braggly-brao-trigger.py`, który
-ponownie pobiera/wznawia aktywną dyspozycję i podmienia prompt na handoff.
-Plugin nie wykonuje żadnych operacji sieciowych przy starcie TUI i nie reaguje
-na dłuższe teksty ani prompty z załącznikami.
+OpenCode **dokładnie** `brao` (także przy ręcznie uruchomionym `opencode` w
+workspace) uruchamia `scripts/braggly-brao-trigger.py`, który pobiera/wznawia
+aktywną dyspozycję i podmienia prompt na handoff. Plugin nie wykonuje żadnych
+operacji sieciowych przy starcie TUI i nie reaguje na dłuższe teksty ani
+prompty z załącznikami. Zmiany mechanizmu `bra` nie naruszają żadnej z tych
+ścieżek OpenCode.
 
-### Codex (`bra`, Mac Studio)
+### Codex (`bra`, Mac Studio) — alias użytkownika + wyzwalacz w agencie
 
-Alias `bra` jest instalowany przez `scripts/braggly-install-bra.sh` na Macu
-(blok markera w `~/.zshrc` lub wskazanym pliku RC). Funkcja powłoki analogicznie
-otwiera/wznawia sesję tmux `bra` i uruchamia
-`python3 scripts/braggly-start.py --executor bra --hold-on-error`. Wrapper po
-preflight i `pull` uruchamia `codex --cd <workspace> <prompt>` (albo `codex --cd
-<workspace>` bez aktywnej dyspozycji). Szerszy opis instalacji na Macu:
-[`mac-codex-install.md`](mac-codex-install.md).
+Protokół **nie instaluje, nie zastępuje i nie modyfikuje** aliasu `bra` ani
+plików RC. Na Macu użytkownik ma istniejący alias:
 
-Uwaga: VM nie ma dostępu do Maca ani zainstalowanego `codex`; instalacja i
-test aliasu `bra` na Macu są oznaczone jako `NOT RUN` w raporcie wdrożenia.
+```bash
+alias bra='tmux new-session -A -s bra -c "$HOME/projekty/braggly"'
+```
+
+Przepływ pracy:
+
+1. Użytkownik wpisuje `bra` w powłoce — alias otwiera/wznawia wyłącznie sesję
+   tmux `bra` w workspace `~/projekty/braggly`.
+2. Użytkownik samodzielnie uruchamia w sesji `codex` albo `codex-ds` (wybór
+   dostawcy modelu należy do użytkownika). Protokół nie narzuca binarki, nie
+   uruchamia agenta i nie modyfikuje konfiguracji dostawców modeli.
+3. W uruchomionym agencie użytkownik wpisuje jako całą wiadomość dokładnie
+   `bra`. Zgodnie z `AGENTS.md` agent uruchamia:
+
+   ```bash
+   python3 scripts/braggly-bra-trigger.py --root "$PWD" --message bra
+   ```
+
+Wyzwalacz `scripts/braggly-bra-trigger.py` (analogiczny do
+`braggly-brao-trigger.py`, ale dla `executor=bra`):
+
+1. reaguje wyłącznie na dokładny prompt `bra` (inne wiadomości zwracają
+   `{"matched": false}`);
+2. wywołuje `pull` dla `executor=bra` — znajduje aktywną dyspozycję, przejmuje
+   ją lub wznawia deterministyczny claim hosta i weryfikuje handoff;
+3. sprawdza spójność handoffu (`executor`, `state=in-progress`, `dispatch_id`,
+   `claim_id`, `host`, niepusty `prompt`);
+4. wypisuje JSON z `matched`, `executor`, `dispatch_id`, `claim_id`, `issue`,
+   `issue_url`, `resumed` i `prompt` (pełny handoff z zakresem, kryteriami,
+   uprawnieniami, repo_state i DEV);
+5. przy braku aktywnej dyspozycji, konflikcie lub błędzie walidacji kończy się
+   kodem niezerowym i komunikatem `BRAGGLY BLOCKED: ...` — agent zatrzymuje się
+   bez wykonywania zmian i bez przekazywania niezweryfikowanego zakresu.
+
+`scripts/braggly-install-bra.sh` jest wyłącznie weryfikatorem plików protokołu
+i wyzwalacza (`--root`, opcjonalnie `--dry-run`); nigdy nie zapisuje plików RC,
+nie tworzy funkcji `bra`, nie zmienia tmux ani konfiguracji dostawców modeli.
+Wrapper `scripts/braggly-start.py` nie obsługuje uruchamiania Codexa (dla
+`--executor bra` zwraca komunikat z instrukcją użycia wyzwalacza). Szerszy opis
+pracy i weryfikacji na Macu: [`mac-codex-install.md`](mac-codex-install.md).
+
+Uwaga: VM nie ma dostępu do Maca ani zainstalowanego `codex`/`codex-ds`;
+instalacja i test wyzwalacza `bra` na Macu są oznaczone jako `NOT RUN` w
+raportach wdrożenia.
 
 ## 7. Claim, handoff i wykrywanie konfliktów
 
@@ -308,20 +347,24 @@ właściciela.
 ## 11. Wersjonowanie i dystrybucja z GitHuba
 
 Kompletna implementacja protokołu (instrukcje `AGENTS.md` i
-`AGENTS.opencode.md`, skrypty CLI/start/trigger/aliasów, konfiguracja,
-dokumentacja, testy, szablony Issue i raport wdrożeniowy) jest wersjonowana w
-publicznym repozytorium `kielak1/braggly` na istniejącej gałęzi `testy`, w
-katalogu `braggly-protocol/`. Wybór gałęzi i weryfikacja braku wdrożenia
-produkcyjnego (w tym odrzucenie `dev` z powodu powiązania z Railway) są opisane
-w [`INSTALL-FROM-GITHUB.md`](INSTALL-FROM-GITHUB.md). `prod` i `main` pozostają
+`AGENTS.opencode.md`, skrypty CLI/start/wyzwalaczy/aliasu `brao`, konfiguracja,
+dokumentacja, testy, szablony Issue i raporty) jest wersjonowana w publicznym
+repozytorium `kielak1/braggly` na istniejącej gałęzi `testy`, w katalogu
+`braggly-protocol/`. Wybór gałęzi i weryfikacja braku wdrożenia produkcyjnego
+(w tym odrzucenie `dev` z powodu powiązania z Railway) są opisane w
+[`INSTALL-FROM-GITHUB.md`](INSTALL-FROM-GITHUB.md). `prod` i `main` pozostają
 nietknięte, a push jest fast-forward bez tworzenia nowej gałęzi/PR.
 
 Instalacja i aktualizacja na obu maszynach odbywa się na podstawie zawartości
 GitHuba przez `braggly-protocol/install.py` (po instalacji dostępny także jako
-`scripts/braggly-protocol-install.py`):
+`scripts/braggly-protocol-install.py`). Domyślny workspace zależy od systemu:
+macOS `~/projekty/braggly` (Codex / codex-ds), VM Linux
+`~/projekty-opencode/braggly` (OpenCode):
 
 ```bash
-ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
+# Mac (bra): ~/projekty/braggly
+# VM (brao): ~/projekty-opencode/braggly
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty/braggly}"   # VM: ustaw odpowiednią ścieżkę
 curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
   | python3 - --root "$ROOT" --ref testy
 # kolejna aktualizacja:
@@ -334,6 +377,6 @@ pliki, tworzy kopie zapasowe zmienianych plików w
 `.braggly/backups/protocol-<timestamp>/`, zapisuje metadane wersji w
 `.braggly/protocol-version.json` i generuje lokalny `.opencode/opencode.jsonc`
 z absolutną ścieżką pluginu. Nie modyfikuje kodu aplikacji, repozytoriów
-`backend/`/`frontend/`, plików `.env*`, `dev-secrets/*` ani
-`frontend/next.config.mjs`. Szczegóły i weryfikacja:
-[`INSTALL-FROM-GITHUB.md`](INSTALL-FROM-GITHUB.md).
+`backend/`/`frontend/`, plików `.env*`, `dev-secrets/*`, `frontend/next.config.mjs`,
+aliasu `bra`, plików RC ani konfiguracji dostawców modeli. Szczegóły i
+weryfikacja: [`INSTALL-FROM-GITHUB.md`](INSTALL-FROM-GITHUB.md).

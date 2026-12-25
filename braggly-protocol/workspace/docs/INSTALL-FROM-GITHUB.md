@@ -10,9 +10,15 @@ Issue w `.github/ISSUE_TEMPLATE/`.
 Zakres instalacji jest ograniczony do plików protokołu: instalator **nie
 modyfikuje** kodu aplikacji, repozytoriów `backend/` i `frontend/`, plików
 konfiguracji DEV (`frontend/next.config.mjs`), plików `.env*`, katalogu
-`dev-secrets/` ani istniejących plików RC/aliasów. Zmieniane pliki są
-kopiowane do `.braggly/backups/protocol-<timestamp>/`, a metadane wersji trafiają
-do `.braggly/protocol-version.json`.
+`dev-secrets/`, aliasu powłoki `bra`, plików RC ani konfiguracji dostawców
+modeli (`codex`/`codex-ds`). Zmieniane pliki są kopiowane do
+`.braggly/backups/protocol-<timestamp>/`, a metadane wersji trafiają do
+`.braggly/protocol-version.json`.
+
+Domyślny workspace zależy od platformy:
+
+- Mac Studio (`bra`, Codex / codex-ds): `~/projekty/braggly`,
+- VM Linux (`brao`, OpenCode): `~/projekty-opencode/braggly`.
 
 ## 1. Instalacja / aktualizacja na obu maszynach
 
@@ -36,10 +42,10 @@ sh "$ROOT/scripts/braggly-install-brao-alias.sh"
 source ~/.bashrc   # lub ~/.zshrc; następnie sprawdź: type brao
 ```
 
-### Codex (`bra`, Mac Studio)
+### Codex / codex-ds (`bra`, Mac Studio)
 
 ```bash
-ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty/braggly}"
 curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
   | python3 - --root "$ROOT" --ref testy
 ```
@@ -47,14 +53,18 @@ curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-proto
 Następnie (na macOS):
 
 ```bash
-sh "$ROOT/scripts/braggly-install-bra.sh" --dry-run
-sh "$ROOT/scripts/braggly-install-bra.sh"
-source ~/.zshrc    # lub plik z $ZDOTDIR; następnie sprawdź: type bra
+sh "$ROOT/scripts/braggly-install-bra.sh" --root "$ROOT" --dry-run
+sh "$ROOT/scripts/braggly-install-bra.sh" --root "$ROOT"
 ```
 
-> Uwaga: właściwa instalacja aliasu `bra` na Macu wymaga macOS (Darwin); na
-> innych systemach dostępny jest tylko `--dry-run` (testowo `--allow-non-mac`).
-> Szczegóły: [`mac-codex-install.md`](mac-codex-install.md).
+> `scripts/braggly-install-bra.sh` jest wyłącznie weryfikatorem plików
+> protokołu i wyzwalacza `scripts/braggly-bra-trigger.py`. **Nie instaluje ani
+> nie modyfikuje aliasu `bra`, plików RC, tmux ani konfiguracji dostawców
+> modeli.** Istniejący alias użytkownika
+> `alias bra='tmux new-session -A -s bra -c "$HOME/projekty/braggly"'`
+> pozostaje bez zmian. Przepływ pracy: `bra` → ręcznie `codex` albo `codex-ds`
+> → w agencie wpisz `bra`. Szczegóły:
+> [`mac-codex-install.md`](mac-codex-install.md).
 
 ## 2. Kolejne aktualizacje
 
@@ -64,7 +74,8 @@ katalogu `braggly-protocol/` z GitHuba (domyślnie gałąź `testy`) i podmienia
 wyłącznie pliki zarządzane protokołem:
 
 ```bash
-ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
+# Mac (bra): ROOT="$HOME/projekty/braggly"; VM (brao): ROOT="$HOME/projekty-opencode/braggly"
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty/braggly}"
 python3 "$ROOT/scripts/braggly-protocol-install.py" --root "$ROOT" --dry-run
 python3 "$ROOT/scripts/braggly-protocol-install.py" --root "$ROOT"
 ```
@@ -76,7 +87,7 @@ Przydatne opcje:
 
 | Opcja | Znaczenie |
 |---|---|
-| `--root DIR` | katalog workspace (domyślnie `$BRAGGLY_ROOT` albo `~/projekty-opencode/braggly`) |
+| `--root DIR` | katalog workspace (domyślnie `$BRAGGLY_ROOT`, a bez niego na macOS `~/projekty/braggly`, na VM Linux `~/projekty-opencode/braggly`) |
 | `--ref REF` | gałąź/tag/SHA protokołu (domyślnie `testy`; można wskazać pełny SHA commita dla powtarzalności) |
 | `--dry-run` | pokaż plan CREATE/UPDATE/WOULD_* bez zapisu plików |
 | `--source-dir DIR` | lokalny checkout repozytorium/katalog `braggly-protocol/` (testy/offline) |
@@ -109,13 +120,18 @@ właśnie commita (snapshot jest spójny w ramach jednego uruchomienia). SHA
 ```bash
 cd "$ROOT"
 python3 scripts/braggly-dispatch.py doctor --executor brao --offline   # VM
-# python3 scripts/braggly-dispatch.py doctor --executor bra --offline  # Mac
+# python3 scripts/braggly-dispatch.py doctor --executor bra --offline  # Mac (~/projekty/braggly)
 python3 -m unittest discover -s tests -v
 python3 -c 'import json,pathlib; d=json.loads(pathlib.Path(".braggly/protocol-version.json").read_text()); print(d["source"], d["source_ref"], d["commit_sha"])'
 ```
 
+Na Macu dodatkowo sprawdź integrację `bra` bez modyfikowania powłoki:
+`sh scripts/braggly-install-bra.sh --root "$ROOT" --dry-run`.
+
 Testy `unittest` są w pełni offline (fałszywe API GitHub, tymczasowe
-repozytoria Git/RC); nie zapisują Issue i nie uruchamiają modeli.
+repozytoria Git/RC); nie zapisują Issue i nie uruchamiają modeli. Sprawdzają
+m.in. wyzwalacz `bra`, brak uruchamiania Codexa przez wrapper, brak modyfikacji
+aliasu `bra`/RC przez weryfikator oraz instalator protokołu.
 
 ## 4. Bezpieczeństwo i granice
 
@@ -126,9 +142,16 @@ repozytoria Git/RC); nie zapisują Issue i nie uruchamiają modeli.
   odrzuca m.in. `.env*`, `dev-secrets/`, `frontend/`, `backend/`.
 - Instalator nigdy nie usuwa plików i nie zmienia:
   `frontend/next.config.mjs`, `frontend/.env.local`, `backend/.env*`,
-  `dev-secrets/*`, plików RC powłok ani konfiguracji usług.
+  `dev-secrets/*`, aliasu `bra`, plików RC powłok, konfiguracji tmux,
+  konfiguracji dostawców modeli (`codex`/`codex-ds`) ani konfiguracji usług.
 - `.opencode/opencode.jsonc` jest generowany lokalnie z absolutną ścieżką
   pluginu dla danego workspace (nie jest kopiowany z innej maszyny).
+- Sposób uruchamiania agenta należy do użytkownika. Na Macu alias `bra` służy
+  wyłącznie do wejścia do sesji tmux w `~/projekty/braggly`; użytkownik sam
+  uruchamia `codex` albo `codex-ds` i wpisuje w agencie `bra`, co wywołuje
+  `scripts/braggly-bra-trigger.py` zgodnie z `AGENTS.md`. Na VM OpenCode działa
+  jak dotychczas: alias `brao` z wrapperem auto-pull oraz prompt `brao` przez
+  plugin `braggly-dispatch`.
 - Nie commituj do repozytorium protokołu żadnych plików sekretów ani wartości
   zmiennych środowiskowych. W Issue, raportach, logach i promptach podawaj
   wyłącznie nazwy plików i statusy.
@@ -187,4 +210,6 @@ Protokół jest publikowany na istniejącej gałęzi `testy` repozytorium
 - [`braggly-protocol/workspace/AGENTS.opencode.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/AGENTS.opencode.md)
 - [`braggly-protocol/workspace/docs/operations.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/docs/operations.md)
 - [`braggly-protocol/workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md)
+- [`braggly-protocol/workspace/reports/2026-12-25-braggly-codex-trigger-fix.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/reports/2026-12-25-braggly-codex-trigger-fix.md)
+- [`braggly-protocol/workspace/scripts/braggly-bra-trigger.py`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/scripts/braggly-bra-trigger.py)
 - [`.github/ISSUE_TEMPLATE/`](https://github.com/kielak1/braggly/tree/testy/.github/ISSUE_TEMPLATE)

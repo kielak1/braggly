@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Start aliasu wykonawcy Braggly (BRA-001): preflight, pobranie dyspozycji, agent.
+"""Start aliasu wykonawcy Braggly BRA-001 dla ``brao`` (OpenCode, VM).
 
-Używany przez aliasy powłoki ``brao`` (OpenCode, VM) i ``bra`` (Codex, Mac).
-Po uruchomieniu aliasu skrypt sprawdza środowisko i instrukcje, pobiera jedyną
-aktywną dyspozycję z GitHub Issues (przejmuje lub wznawia własny claim), a
-następnie uruchamia agenta z gotowym promptem. Gdy aktywnej dyspozycji nie ma,
-uruchamia agenta bez zadania. Błąd protokołu zatrzymuje uruchomienie zadania
+Używany wyłącznie przez alias powłoki ``brao`` (OpenCode). Wykonawca ``bra``
+(Codex / codex-ds na Macu) nie jest uruchamiany przez ten wrapper: użytkownik
+sam otwiera sesję tmux ``bra``, ręcznie uruchamia ``codex`` albo ``codex-ds``
+i wpisuje w agencie ``bra``; wtedy AGENTS.md wskazuje wyzwalacz
+``scripts/braggly-bra-trigger.py``, który pobiera dyspozycję i zwraca handoff.
+
+Dla ``brao`` skrypt sprawdza środowisko i instrukcje, pobiera jedyną aktywną
+dyspozycję z GitHub Issues (przejmuje lub wznawia własny claim), a następnie
+uruchamia OpenCode z gotowym promptem. Gdy aktywnej dyspozycji nie ma, uruchamia
+OpenCode bez zadania. Błąd protokołu zatrzymuje uruchomienie zadania
 (fail closed). Nie modyfikuje kodu, nie pushuje i nie zamyka Issue.
 """
 
@@ -34,17 +39,23 @@ def _load_dispatch_module():
 
 
 def build_agent_command(executor: str, root: Path, prompt: str | None) -> list[str]:
-    """Zbuduj polecenie agenta wykonawcy (bez uruchamiania)."""
+    """Zbuduj polecenie agenta dla wrappera startowego (tylko ``brao``).
+
+    Wykonawca ``bra`` (Codex / codex-ds) nie jest uruchamiany przez wrapper:
+    użytkownik samodzielnie wybiera i uruchamia agenta, a dyspozycję pobiera
+    wyzwalacz ``scripts/braggly-bra-trigger.py`` po wpisaniu ``bra``.
+    """
+    del root  # wrapper brao nie wymaga ścieżki w poleceniu agenta
     if executor == "brao":
         command = [os.environ.get("BRAGGLY_OPENCODE_BIN", "opencode"), "--standalone"]
         if prompt:
             command += ["--prompt", prompt]
         return command
     if executor == "bra":
-        command = [os.environ.get("BRAGGLY_CODEX_BIN", "codex"), "--cd", str(root)]
-        if prompt:
-            command.append(prompt)
-        return command
+        raise ValueError(
+            "Wykonawca bra nie jest uruchamiany przez wrapper startowy; "
+            "użyj scripts/braggly-bra-trigger.py w uruchomionym agencie."
+        )
     raise ValueError(f"Nieznany wykonawca: {executor!r}")
 
 
@@ -75,6 +86,22 @@ def run_startup(
         message = f"Nie można ustalić wykonawcy: {exc}"
         print(f"BRAGGLY BLOCKED: {message}", file=err)
         return {"ok": False, "mode": "blocked", "exit_code": 1, "message": message}
+
+    if executor_id == "bra":
+        message = (
+            "Wykonawca bra nie używa wrappera startowego. Otwórz sesję tmux bra, "
+            "uruchom samodzielnie codex albo codex-ds i wpisz w agencie bra "
+            "(wyzwalacz scripts/braggly-bra-trigger.py)."
+        )
+        print(f"Braggly: {message}", file=out)
+        return {
+            "ok": False,
+            "mode": "manual",
+            "exit_code": 1,
+            "executor": executor_id,
+            "message": message,
+            "preflight": None,
+        }
 
     try:
         preflight = protocol.preflight(executor_id)
@@ -204,7 +231,11 @@ def _hold_shell(message: str, err: TextIO) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Start aliasu Braggly: preflight, pull dyspozycji i uruchomienie agenta."
+        description=(
+            "Start aliasu Braggly brao (OpenCode): preflight, pull dyspozycji i "
+            "uruchomienie OpenCode. Dla bra (Codex/codex-ds) użyj wyzwalacza "
+            "scripts/braggly-bra-trigger.py w uruchomionym agencie."
+        )
     )
     parser.add_argument("--executor", choices=["bra", "brao"], default=None)
     parser.add_argument("--root", default=None)

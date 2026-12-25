@@ -27,6 +27,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 DISPATCH_PATH = ROOT / "scripts" / "braggly-dispatch.py"
 TRIGGER_PATH = ROOT / "scripts" / "braggly-brao-trigger.py"
+BRA_TRIGGER_PATH = ROOT / "scripts" / "braggly-bra-trigger.py"
 START_PATH = ROOT / "scripts" / "braggly-start.py"
 INSTALL_BRAO = ROOT / "scripts" / "braggly-install-brao-alias.sh"
 INSTALL_BRA = ROOT / "scripts" / "braggly-install-bra.sh"
@@ -45,6 +46,7 @@ def _load_module(name: str, path: Path):
 
 dispatch = _load_module("braggly_dispatch_tests", DISPATCH_PATH)
 trigger = _load_module("braggly_brao_trigger_tests", TRIGGER_PATH)
+bra_trigger = _load_module("braggly_bra_trigger_tests", BRA_TRIGGER_PATH)
 startup = _load_module("braggly_start_tests", START_PATH)
 protocol_installer = _load_module(
     "braggly_protocol_install_tests", ROOT / "scripts" / "braggly-protocol-install.py"
@@ -392,6 +394,10 @@ class ParsingAndConfigTests(ProtocolTestCase):
     def test_config_validation(self) -> None:
         loaded = dispatch.load_config()
         self.assertEqual(loaded["github_repo"], "kielak1/braggly")
+        self.assertEqual(loaded["executors"]["bra"]["workspace"], "~/projekty/braggly")
+        self.assertEqual(
+            loaded["executors"]["brao"]["workspace"], "~/projekty-opencode/braggly"
+        )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
             bad = copy.deepcopy(CONFIG)
@@ -402,9 +408,25 @@ class ParsingAndConfigTests(ProtocolTestCase):
             path.write_text("{nie-json", encoding="utf-8")
             with self.assertRaises(ProtocolError):
                 dispatch.load_config(path)
+            bad = copy.deepcopy(CONFIG)
+            bad["executors"]["bra"]["workspace"] = "../zla\nsciezka"
+            path.write_text(json.dumps(bad), encoding="utf-8")
+            with self.assertRaises(ProtocolError):
+                dispatch.load_config(path)
 
     def test_validate_instruction_files(self) -> None:
         dispatch.validate_instruction_files(self.root, CONFIG, "brao")
+        self.assertIn(
+            "alias bra='tmux new-session -A -s bra -c \"$HOME/projekty/braggly\"'",
+            (ROOT / "AGENTS.md").read_text(encoding="utf-8"),
+        )
+        codex_text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        (self.root / "AGENTS.md").write_text(
+            codex_text.replace("braggly-bra-trigger.py", "inny-skrypt.py"),
+            encoding="utf-8",
+        )
+        with self.assertRaises(ProtocolError):
+            dispatch.validate_instruction_files(self.root, CONFIG, "bra")
         (self.root / "AGENTS.md").write_text("# Braggly bez Codexa\n", encoding="utf-8")
         with self.assertRaises(ProtocolError):
             dispatch.validate_instruction_files(self.root, CONFIG, "brao")
@@ -521,7 +543,10 @@ class IssueValidationTests(ProtocolTestCase):
         self.assertEqual(result["host"], "mac-studio.local")
         self.assertEqual(result["base_branch"], None)
         self.assertIn("alias `bra`", result["prompt"])
+        self.assertIn("wyzwalacza `bra`", result["prompt"])
+        self.assertIn("codex-ds", result["prompt"])
         self.assertIn("AGENTS.md", result["prompt"])
+        self.assertNotIn("Właściciel uruchomił alias `bra`", result["prompt"])
         # Wykonawca Linux nie może przejąć dyspozycji bra bez jawnego wykonawcy na właściwej platformie.
         linux = make_protocol(self.root, api)
         with self.assertRaises(ProtocolError):
@@ -1209,6 +1234,98 @@ class TriggerAndStartupTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out.getvalue()), {"matched": False})
 
+    def _bra_handoff(self, **overrides):
+        data = self._handoff(
+            executor="bra",
+            host="mac-studio.local",
+            claim_id="BRA-CLAIM-abc123",
+            prompt="PROMPT BRA Z DYSPOZYCJI",
+        )
+        data.update(overrides)
+        return data
+
+    def test_bra_trigger_only_exact_alias_and_maps_result(self) -> None:
+        calls = []
+
+        class FakeProtocol:
+            hostname = "mac-studio.local"
+
+            def pull(self, *, executor=None):
+                calls.append(executor)
+                return self_result
+
+        self_result = self._bra_handoff()
+        for message in ("bra extra", "BRA", " bra", "", "bra\n"):
+            result = bra_trigger.handle_message(message, Path("/tmp"), protocol=FakeProtocol())
+            self.assertFalse(result["matched"])
+        self.assertEqual(calls, [])
+        result = bra_trigger.handle_message("bra", ROOT, protocol=FakeProtocol())
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["executor"], "bra")
+        self.assertEqual(calls, ["bra"])
+        self.assertEqual(result["prompt"], "PROMPT BRA Z DYSPOZYCJI")
+        self.assertEqual(result["dispatch_id"], "BRA-TEST-001")
+        self.assertEqual(result["claim_id"], "BRA-CLAIM-abc123")
+        self.assertFalse(result["resumed"])
+        self_result = self._bra_handoff(claim={"resumed": True})
+        result = bra_trigger.handle_message("bra", ROOT, protocol=FakeProtocol())
+        self.assertTrue(result["resumed"])
+
+    def test_bra_trigger_maps_no_active_conflict_and_bad_handoff(self) -> None:
+        class NoActiveDispatchError(Exception):
+            pass
+
+        class ConflictError(Exception):
+            pass
+
+        class FailingProtocol:
+            hostname = "mac-studio.local"
+
+            def __init__(self, exc):
+                self.exc = exc
+
+            def pull(self, *, executor=None):
+                raise self.exc
+
+        with self.assertRaises(bra_trigger.TriggerError):
+            bra_trigger.handle_message(
+                "bra", ROOT, protocol=FailingProtocol(NoActiveDispatchError("brak"))
+            )
+        with self.assertRaises(bra_trigger.TriggerError):
+            bra_trigger.handle_message(
+                "bra", ROOT, protocol=FailingProtocol(ConflictError("konflikt"))
+            )
+        with self.assertRaises(RuntimeError):
+            bra_trigger.handle_message(
+                "bra", ROOT, protocol=FailingProtocol(RuntimeError("inny"))
+            )
+
+        class GoodProtocol:
+            hostname = "mac-studio.local"
+
+            def __init__(self, handoff):
+                self.handoff = handoff
+
+            def pull(self, *, executor=None):
+                return self.handoff
+
+        for bad in (
+            self._bra_handoff(prompt=""),
+            self._bra_handoff(host="inny-host"),
+            self._bra_handoff(state="approved"),
+            self._bra_handoff(executor="brao"),
+        ):
+            with self.assertRaises(bra_trigger.TriggerError):
+                bra_trigger.handle_message("bra", ROOT, protocol=GoodProtocol(bad))
+
+    def test_bra_trigger_cli_non_alias_is_offline(self) -> None:
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = bra_trigger.main(["--root", str(ROOT), "--message", "zwykły prompt"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out.getvalue()), {"matched": False})
+
     def test_startup_dispatch_idle_conflict_and_preflight(self) -> None:
         class NoActiveDispatchError(Exception):
             pass
@@ -1275,24 +1392,23 @@ class TriggerAndStartupTests(unittest.TestCase):
             self.assertIsNone(idle["prompt"])
             self.assertEqual(idle["command"], ["/opt/opencode", "--standalone"])
 
+            bra_out = io.StringIO()
+            bra_protocol = FakeProtocol(handoff=self._bra_handoff())
             bra = startup.run_startup(
                 "bra",
                 root=ROOT,
-                protocol=FakeProtocol(
-                    handoff=self._handoff(
-                        executor="bra",
-                        host="mac-studio",
-                        alias="bra",
-                        prompt="PROMPT BRA",
-                    )
-                ),
+                protocol=bra_protocol,
                 execute=False,
-                out=io.StringIO(),
+                out=bra_out,
                 err=io.StringIO(),
             )
-            self.assertTrue(bra["ok"])
-            self.assertEqual(bra["mode"], "dispatch")
-            self.assertEqual(bra["command"], ["/opt/codex", "--cd", str(ROOT), "PROMPT BRA"])
+            self.assertFalse(bra["ok"])
+            self.assertEqual(bra["mode"], "manual")
+            self.assertNotIn("command", bra)
+            self.assertIn("braggly-bra-trigger.py", bra["message"])
+            self.assertIn("codex", bra_out.getvalue())
+            self.assertEqual(bra_protocol.preflight_calls, [])
+            self.assertEqual(bra_protocol.pull_calls, [])
 
             conflict = startup.run_startup(
                 "brao",
@@ -1329,15 +1445,17 @@ class TriggerAndStartupTests(unittest.TestCase):
             self.assertEqual(missing_prompt["mode"], "blocked")
 
     def test_build_agent_command(self) -> None:
-        with mock.patch.dict(os.environ, {}, clear=True):
+        with mock.patch.dict(
+            os.environ, {"BRAGGLY_CODEX_BIN": "/opt/codex"}, clear=True
+        ):
             self.assertEqual(
                 startup.build_agent_command("brao", ROOT, "P"),
                 ["opencode", "--standalone", "--prompt", "P"],
             )
-            self.assertEqual(
-                startup.build_agent_command("bra", ROOT, None),
-                ["codex", "--cd", str(ROOT)],
-            )
+            with self.assertRaises(ValueError):
+                startup.build_agent_command("bra", ROOT, None)
+            with self.assertRaises(ValueError):
+                startup.build_agent_command("bra", ROOT, "P")
             with self.assertRaises(ValueError):
                 startup.build_agent_command("other", ROOT, None)
 
@@ -1455,61 +1573,70 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(len(lines), 1)
             self.assertTrue(lines[0].startswith("new-session -A -s brao -c "))
 
-    def test_bra_installer_dry_run_and_non_mac_guard(self) -> None:
-        dry = self.run_script(
-            INSTALL_BRA,
-            "--root", str(ROOT),
-            "--dry-run",
-            "--codex", "/opt/homebrew/bin/codex",
+    def test_bra_check_script_keeps_user_alias_and_rc_untouched(self) -> None:
+        existing_alias = (
+            "alias bra='tmux new-session -A -s bra -c \"$HOME/projekty/braggly\"'\n"
         )
-        self.assertEqual(dry.returncode, 0, dry.stderr)
-        self.assertIn("# >>> Braggly Codex alias bra (BRA-001) >>>", dry.stdout)
-        self.assertIn("bra()", dry.stdout)
-        self.assertIn("tmux new-session -d -s bra", dry.stdout)
-        self.assertIn("--executor bra", dry.stdout)
-        self.assertIn("BRAGGLY_CODEX_BIN", dry.stdout)
-        self.assertIn("/opt/homebrew/bin/codex", dry.stdout)
-        self.assertIn("--hold-on-error", dry.stdout)
-
         with tempfile.TemporaryDirectory() as tmp:
-            rc = Path(tmp) / "zshrc"
-            rc.write_text("# istniejący wpis\nalias bra='echo stary'\n", encoding="utf-8")
-            guard = self.run_script(INSTALL_BRA, "--root", str(ROOT), "--rc", str(rc))
-            self.assertNotEqual(guard.returncode, 0)
-            self.assertIn("Darwin", guard.stderr)
-            self.assertIn("alias bra='echo stary'", rc.read_text(encoding="utf-8"))
-
-            install = self.run_script(
-                INSTALL_BRA,
-                "--root", str(ROOT),
-                "--rc", str(rc),
-                "--allow-non-mac",
-                "--codex", "/opt/codex",
+            tmp_path = Path(tmp)
+            zshrc = tmp_path / ".zshrc"
+            bashrc = tmp_path / ".bashrc"
+            zshrc.write_text("# istniejący wpis\n" + existing_alias, encoding="utf-8")
+            bashrc.write_text("export FOO=1\n", encoding="utf-8")
+            env = {
+                **os.environ,
+                "HOME": str(tmp_path),
+                "ZDOTDIR": "",
+            }
+            before_zsh = zshrc.read_bytes()
+            before_bash = bashrc.read_bytes()
+            dry = subprocess.run(
+                ["sh", str(INSTALL_BRA), "--root", str(ROOT), "--dry-run"],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
             )
-            self.assertEqual(install.returncode, 0, install.stderr)
-            content = rc.read_text(encoding="utf-8")
-            self.assertIn("alias bra='echo stary'", content)
-            self.assertEqual(content.count("# >>> Braggly Codex alias bra (BRA-001) >>>"), 1)
-            self.assertEqual(len(list(Path(tmp).glob("zshrc.bak.*"))), 1)
-            syntax = subprocess.run(["bash", "-n", str(rc)], capture_output=True, text=True)
-            self.assertEqual(syntax.returncode, 0, syntax.stderr)
-            second = self.run_script(
-                INSTALL_BRA,
-                "--root", str(ROOT),
-                "--rc", str(rc),
-                "--allow-non-mac",
-                "--codex", "/opt/codex",
+            self.assertEqual(dry.returncode, 0, dry.stderr)
+            self.assertIn("alias bra='tmux new-session -A -s bra", dry.stdout)
+            self.assertIn("~/projekty/braggly", dry.stdout)
+            self.assertIn("codex-ds", dry.stdout)
+            self.assertIn("niezmieniony", dry.stdout.lower())
+            self.assertNotIn("# >>> Braggly Codex alias", dry.stdout)
+            self.assertNotIn("bra()", dry.stdout)
+            check = subprocess.run(
+                ["sh", str(INSTALL_BRA), "--root", str(ROOT)],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
             )
-            self.assertEqual(second.returncode, 0, second.stderr)
-            self.assertIn("już aktualny", second.stdout)
-            self.assertEqual(len(list(Path(tmp).glob("zshrc.bak.*"))), 1)
+            self.assertEqual(check.returncode, 0, check.stderr)
+            self.assertEqual(zshrc.read_bytes(), before_zsh)
+            self.assertEqual(bashrc.read_bytes(), before_bash)
+            self.assertEqual(list(tmp_path.glob(".*.bak.*")), [])
+            self.assertEqual(
+                sorted(p.name for p in tmp_path.iterdir()), [".bashrc", ".zshrc"]
+            )
 
-    def test_bra_installer_invalid_session(self) -> None:
-        result = self.run_script(
-            INSTALL_BRA, "--root", str(ROOT), "--dry-run", "--session", "bad name"
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("sesji", result.stderr)
+    def test_bra_check_script_validates_files_and_root(self) -> None:
+        bad_root = self.run_script(INSTALL_BRA, "--root", "/nie/istnieje", "--dry-run")
+        self.assertNotEqual(bad_root.returncode, 0)
+        self.assertIn("workspace", bad_root.stderr)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            shutil.copy2(
+                ROOT / "scripts" / "braggly-dispatch.py",
+                root / "scripts" / "braggly-dispatch.py",
+            )
+            result = self.run_script(INSTALL_BRA, "--root", str(root), "--dry-run")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("braggly-bra-trigger.py", result.stderr)
+            self.assertEqual(
+                sorted(p.relative_to(root).as_posix() for p in root.rglob("*")),
+                ["scripts", "scripts/braggly-dispatch.py"],
+            )
 
 
 PROTOCOL_INSTALLER = ROOT / "scripts" / "braggly-protocol-install.py"
@@ -1519,6 +1646,7 @@ PROTOCOL_SOURCE_FILES = (
     "config/braggly-protocol.json",
     "scripts/braggly-dispatch.py",
     "scripts/braggly-start.py",
+    "scripts/braggly-bra-trigger.py",
     "scripts/braggly-brao-trigger.py",
     "scripts/braggly-install-brao-alias.sh",
     "scripts/braggly-install-bra.sh",
@@ -1528,6 +1656,7 @@ PROTOCOL_SOURCE_FILES = (
     "docs/operations.md",
     "docs/mac-codex-install.md",
     "docs/INSTALL-FROM-GITHUB.md",
+    "reports/2026-12-25-braggly-codex-trigger-fix.md",
     "tests/test_braggly_protocol.py",
 )
 
@@ -1580,6 +1709,7 @@ class ProtocolInstallerTests(unittest.TestCase):
                 self.assertTrue((root / rel).is_file(), rel)
                 self.assertEqual((root / rel).read_bytes(), (ROOT / rel).read_bytes())
             self.assertTrue(os.access(root / "scripts" / "braggly-dispatch.py", os.X_OK))
+            self.assertTrue(os.access(root / "scripts" / "braggly-bra-trigger.py", os.X_OK))
             self.assertTrue(os.access(root / "scripts" / "braggly-install-bra.sh", os.X_OK))
             for rel, content in protected.items():
                 self.assertEqual((root / rel).read_text(encoding="utf-8"), content)
@@ -1728,6 +1858,10 @@ class ProtocolInstallerTests(unittest.TestCase):
         self.assertEqual(resolved_sha, commit_sha)
         self.assertEqual(installer_bytes, b"#!/usr/bin/env python3\n")
         self.assertEqual(set(files), set(protocol_installer.REQUIRED_FILES))
+        self.assertTrue(protocol_installer.default_root("darwin").endswith("/projekty/braggly"))
+        self.assertTrue(
+            protocol_installer.default_root("linux").endswith("/projekty-opencode/braggly")
+        )
         self.assertEqual(
             calls[0], "https://api.github.com/repos/kielak1/braggly/commits/testy"
         )

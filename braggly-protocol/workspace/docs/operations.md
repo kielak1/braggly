@@ -1,8 +1,10 @@
 # Braggly — obsługa codzienna protokołu BRA-001
 
-Dokument dla właściciela i wykonawców (`bra` — Codex na Macu, `brao` — OpenCode
-na VM). Szczegóły kontraktu: [`BRA-001-protocol.md`](BRA-001-protocol.md).
-Instalacja/aktualizacja z GitHuba: [`INSTALL-FROM-GITHUB.md`](INSTALL-FROM-GITHUB.md).
+Dokument dla właściciela i wykonawców (`bra` — Codex / codex-ds na Macu,
+`brao` — OpenCode na VM). Szczegóły kontraktu:
+[`BRA-001-protocol.md`](BRA-001-protocol.md).
+Instalacja/aktualizacja z GitHuba:
+[`INSTALL-FROM-GITHUB.md`](INSTALL-FROM-GITHUB.md).
 Instalacja na Macu: [`mac-codex-install.md`](mac-codex-install.md).
 
 ## 1. Skrót dla właściciela
@@ -11,9 +13,14 @@ Instalacja na Macu: [`mac-codex-install.md`](mac-codex-install.md).
 2. Ustaw etykiety: dokładnie jedna `executor:bra` albo `executor:brao` oraz
    dokładnie jedna `status:approved`. Upewnij się, że dla tego wykonawcy nie ma
    innej aktywnej dyspozycji.
-3. Uruchom alias właściwego wykonawcy (`brao` w VM albo `bra` na Macu). Alias
-   wykona preflight, pobierze i przejmie dyspozycję, a następnie otworzy agenta z
-   gotowym promptem.
+3. Uruchom wykonawcę:
+   - `bra` (Mac): wpisz `bra` w powłoce (istniejący alias otwiera sesję tmux w
+     `~/projekty/braggly`), samodzielnie uruchom `codex` albo `codex-ds`, a w
+     uruchomionym agencie wpisz `bra` jako całą wiadomość.
+   - `brao` (VM): wpisz `brao` w powłoce (alias otwiera sesję z wrapperem
+     auto-pull) albo uruchom `opencode` ręcznie i wpisz `brao` w promptcie.
+   W obu przypadkach protokół pobiera i przejmuje dyspozycję i przekazuje
+   handoff modelowi.
 4. Poczekaj na raport wykonawcy (Issue → `status:review` albo `status:blocked`,
    komentarz z raportem, kopia w `reports/`).
 5. Zweryfikuj wyniki i DEV. Jeśli akceptujesz — zamknij Issue. Zamknięcie Issue
@@ -29,11 +36,17 @@ tworzy nową dyspozycję.
 
 ## 2. Skrót dla wykonawcy
 
-- Uruchom alias `brao` (VM) albo `bra` (Mac). Przy braku aktywnej dyspozycji
-  otworzy się zwykły agent bez zadania. Przy błędzie protokołu/konflikcie alias
-  wypisze `BRAGGLY BLOCKED: ...` i nie przekaże zakresu modelowi.
+- `bra` (Codex / codex-ds): alias `bra` tylko otwiera sesję tmux w workspace
+  `~/projekty/braggly`; agenta uruchamia użytkownik. W agencie wpisz dokładnie
+  `bra` — `AGENTS.md` nakazuje uruchomić `scripts/braggly-bra-trigger.py`, który
+  pobiera/przejmuje dyspozycję i zwraca handoff. Brak aktywnej dyspozycji lub
+  konflikt kończy się komunikatem `BRAGGLY BLOCKED` i zatrzymaniem pracy.
+- `brao` (OpenCode): alias `brao` uruchamia sesję z wrapperem auto-pull; można
+  też uruchomić `opencode` ręcznie i wpisać `brao` (trigger pluginu). Sposób
+  pracy z OpenCode pozostaje bez zmian.
 - Realizuj wyłącznie zakres z handoffu/Issue. Nie modyfikuj Issue, nie zamykaj go,
-  nie zmieniaj etykiety wykonawcy, nie pushuj, nie twórz gałęzi/PR.
+  nie zmieniaj etykiety wykonawcy, nie pushuj, nie twórz gałęzi/PR. Nie zmieniaj
+  aliasu `bra`, plików RC ani konfiguracji dostawców modeli.
 - Po zmianie kodu zaktualizuj i zweryfikuj własne DEV (albo wpisz jawnie
   `NOT APPLICABLE` z powodem).
 - Opublikuj raport przez CLI (wzory poniżej). Wynik: Issue `status:review` lub
@@ -47,16 +60,29 @@ który już wykonuje `pull`.
 ## 2a. Instalacja i aktualizacja protokołu z GitHuba
 
 Protokół (instrukcje, skrypty, konfiguracja, dokumentacja, testy, szablony
-Issue i raport wdrożeniowy) jest wersjonowany w `kielak1/braggly` na istniejącej
-gałęzi `testy` w katalogu `braggly-protocol/`. Instalacja i aktualizacja na obu
-maszynach odbywa się z zawartości GitHuba:
+Issue i raporty) jest wersjonowany w `kielak1/braggly` na istniejącej gałęzi
+`testy` w katalogu `braggly-protocol/`. Instalacja i aktualizacja odbywa się z
+zawartości GitHuba.
+
+OpenCode (`brao`, VM Linux, workspace `~/projekty-opencode/braggly`):
 
 ```bash
 ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
 curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
   | python3 - --root "$ROOT" --ref testy
+```
 
-# kolejne aktualizacje (lokalny instalator pobrany przy pierwszej instalacji):
+Codex (`bra`, Mac Studio, workspace `~/projekty/braggly`):
+
+```bash
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty/braggly}"
+curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
+  | python3 - --root "$ROOT" --ref testy
+```
+
+Kolejne aktualizacje (lokalny instalator pobrany przy pierwszej instalacji):
+
+```bash
 python3 "$ROOT/scripts/braggly-protocol-install.py" --root "$ROOT" --dry-run
 python3 "$ROOT/scripts/braggly-protocol-install.py" --root "$ROOT"
 ```
@@ -64,16 +90,17 @@ python3 "$ROOT/scripts/braggly-protocol-install.py" --root "$ROOT"
 Skrypt aktualizuje wyłącznie pliki protokołu, zapisuje kopie zmienianych plików
 w `.braggly/backups/protocol-<timestamp>/`, metadane wersji (SHA commita źródła)
 w `.braggly/protocol-version.json` i nie dotyka kodu aplikacji, plików `.env*`,
-`frontend/next.config.mjs`, `dev-secrets/` ani plików RC. Szczegółowe opcje i
-weryfikacja: [`INSTALL-FROM-GITHUB.md`](INSTALL-FROM-GITHUB.md). Gałąź `testy`
-jest istniejącą gałęzią testową (fast-forward, bez force); `prod`, `main` i
-`dev` pozostają nietknięte, a szczegóły wyboru i weryfikacji braku wdrożenia
-produkcyjnego opisuje `INSTALL-FROM-GITHUB.md`.
+`frontend/next.config.mjs`, `dev-secrets/`, aliasów powłoki, plików RC ani
+konfiguracji dostawców modeli. Domyślny `--root` to na macOS
+`~/projekty/braggly`, a na VM Linux `~/projekty-opencode/braggly`. Szczegółowe
+opcje i weryfikacja: [`INSTALL-FROM-GITHUB.md`](INSTALL-FROM-GITHUB.md). Gałąź
+`testy` jest istniejącą gałęzią testową (fast-forward, bez force); `prod`,
+`main` i `dev` pozostają nietknięte.
 
 ## 3. Komendy diagnostyczne (tylko odczyt)
 
 ```bash
-cd /home/tadek.guest/projekty-opencode/braggly
+cd /home/tadek.guest/projekty-opencode/braggly   # VM; na Macu: cd ~/projekty/braggly
 
 # środowisko, instrukcje, repozytoria (bez sieci)
 python3 scripts/braggly-dispatch.py doctor --executor brao --offline
@@ -93,11 +120,12 @@ python3 scripts/braggly-dispatch.py find-active --executor brao
 python3 scripts/braggly-dispatch.py repos --executor brao
 ```
 
-Dla Codexa na Macu analogicznie z `--executor bra`.
+Dla Codexa na Macu analogicznie z `--executor bra` (w katalogu
+`~/projekty/braggly`).
 
-## 4. Uruchamianie aliasów
+## 4. Uruchamianie wykonawców
 
-### `brao` — OpenCode w VM
+### `brao` — OpenCode w VM (bez zmian)
 
 Po instalacji aliasu:
 
@@ -112,12 +140,17 @@ brao
   (albo bez promptu, gdy brak aktywnej dyspozycji).
 - Błąd/konflikt: komunikat `BRAGGLY BLOCKED`, brak promptu dla modelu, otwarta
   powłoka w sesji tmux (napraw przyczynę i uruchom alias ponownie).
+- Alternatywnie: uruchomienie `opencode` ręcznie w workspace i wpisanie
+  dokładnie `brao` w promptcie wywołuje pasywny plugin
+  `.opencode/plugins/braggly-dispatch` → `scripts/braggly-brao-trigger.py`
+  (pobranie/wznowienie dyspozycji). Ta ścieżka działa niezależnie od aliasu.
 
 Ważne: sesja tmux `brao` utworzona przed instalacją aliasu działa dalej ze
 starym poleceniem i nie wykona automatycznego `pull`. Po zakończeniu bieżącej
 pracy zamknij ją świadomie (nie zabijaj aktywnej sesji w trakcie pracy), aby
 kolejne uruchomienie `brao` korzystało z wrappera startowego. Instalator nie
-zatrzymuje istniejących sesji.
+zatrzymuje istniejących sesji. Zmiany w protokole dla `bra` nie zmieniają tego
+mechanizmu ani konfiguracji dostawców modeli OpenCode.
 
 Ponowna instalacja aliasu (idempotentna, z kopią zapasową RC):
 
@@ -133,10 +166,36 @@ Instalator modyfikuje wyłącznie własny blok markera
 plikach RC; nie nadpisuje innych aliasów. Domyślnie aktualizuje istniejące
 `~/.bashrc` i `~/.zshrc`.
 
-### `bra` — Codex na Mac Studio
+### `bra` — Codex / codex-ds na Mac Studio
 
-Instalacja i test na Macu: [`mac-codex-install.md`](mac-codex-install.md).
-Uruchomienie po instalacji: `bra` (sesja tmux `bra`).
+Instalacja i weryfikacja na Macu: [`mac-codex-install.md`](mac-codex-install.md).
+
+1. W powłoce wpisz `bra`. Istniejący alias użytkownika
+   `alias bra='tmux new-session -A -s bra -c "$HOME/projekty/braggly"'`
+   pozostaje niezmieniony i otwiera/wznawia sesję tmux `bra` w
+   `~/projekty/braggly`.
+2. W sesji uruchom samodzielnie `codex` albo `codex-ds` (wybór dostawcy modelu
+   należy do użytkownika; protokół nie narzuca binarki ani nie zmienia
+   konfiguracji dostawców).
+3. W uruchomionym agencie wpisz jako całą wiadomość `bra`. Agent stosuje
+   `AGENTS.md` i uruchamia:
+
+   ```bash
+   python3 scripts/braggly-bra-trigger.py --root "$PWD" --message bra
+   ```
+
+   Wyzwalacz pobiera/przejmuje dyspozycję `executor:bra` i zwraca JSON z
+   handoffem (`prompt`); agent wykonuje wyłącznie ten zakres i publikuje raport
+   przez `scripts/braggly-dispatch.py report`.
+4. Brak aktywnej dyspozycji, konflikt lub błąd walidacji → wyzwalacz kończy się
+   niezerowym kodem i komunikatem `BRAGGLY BLOCKED`; agent zatrzymuje się bez
+   wykonywania zmian.
+
+`scripts/braggly-install-bra.sh` jest wyłącznie weryfikatorem plików protokołu
+(`--root`, opcjonalnie `--dry-run`). Nie instaluje ani nie modyfikuje aliasu
+`bra`, plików RC, tmux ani konfiguracji `codex`/`codex-ds`. Jeżeli wcześniejsza
+wersja protokołu dodała blok markera `# >>> Braggly Codex alias bra (BRA-001) >>>`,
+usuń go ręcznie, aby przywrócić alias użytkownika.
 
 ## 5. Raportowanie
 
@@ -216,13 +275,15 @@ Nie uruchamiaj `git clean`, `git reset --hard`, `git stash`, `git rebase`,
 
 | Objaw | Znaczenie / działanie |
 |---|---|
-| `Brak aktywnej dyspozycji` w aliasie | alias otwiera zwykłego agenta bez zadania; poczekaj na Issue właściciela |
+| `Brak aktywnej dyspozycji` w aliasie `brao` | alias otwiera zwykłego agenta bez zadania; poczekaj na Issue właściciela |
+| `BRAGGLY BLOCKED: Brak aktywnej dyspozycji` w wyzwalaczu `bra` | agent nie wykonuje zmian; poczekaj na Issue właściciela i wpisz `bra` ponownie |
 | `CONFLICT: ...` / kod 2 | konflikt claimu, statusu lub digestu; nie obchodź — zgłoś właścicielowi |
 | `Issue ... jest zamknięte` | właściciel zamknął Issue; nie wznawiaj, nie modyfikuj |
 | `AmbiguousDispatchError` | więcej niż jedna aktywna dyspozycja wykonawcy; właściciel zostawia jedną |
 | `Treść dyspozycji ... zmieniła się po przejęciu` | właściciel zmienił Issue po claimie; stop i decyzja właściciela |
-| `BRAGGLY BLOCKED` przy starcie | preflight/pull nie przeszedł; napraw środowisko/konflikt i uruchom alias ponownie |
+| `BRAGGLY BLOCKED` przy starcie `brao` | preflight/pull nie przeszedł; napraw środowisko/konflikt i uruchom alias ponownie |
 | `opencode` nie widzi pluginu | sprawdź `.opencode/opencode.jsonc` (absolutna ścieżka) i `OPENCODE_CONFIG`; nie testuj promptem modelu bez dyspozycji |
+| Codex/codex-ds nie reaguje na `bra` | sprawdź, czy pracujesz w `~/projekty/braggly` z `AGENTS.md` i czy wpisano dokładnie `bra`; uruchom ręcznie `python3 scripts/braggly-bra-trigger.py --root "$PWD" --message bra` tylko do diagnostyki, bez omijania protokołu |
 
 ## 8. Synchronizacja po akceptacji
 
@@ -239,7 +300,7 @@ Nie uruchamiaj `git clean`, `git reset --hard`, `git stash`, `git rebase`,
 ## 9. Testy protokołu
 
 ```bash
-cd /home/tadek.guest/projekty-opencode/braggly
+cd /home/tadek.guest/projekty-opencode/braggly   # VM; na Macu: cd ~/projekty/braggly
 python3 -m unittest discover -s tests -v
 ```
 

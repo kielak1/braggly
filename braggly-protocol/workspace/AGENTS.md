@@ -1,7 +1,7 @@
 # Braggly — stałe instrukcje dla Codexa (alias `bra`)
 <!-- braggly-codex-dispatch-contract:v1 -->
 
-Ten plik jest źródłem zasad dla **Codex** uruchamianego na Mac Studio w
+Ten plik jest źródłem zasad dla **Codexa** uruchamianego na Mac Studio w
 workspace Braggly. Plik `AGENTS.opencode.md` opisuje wyłącznie protokół
 **OpenCode** (alias `brao` na VM Linux) i nie jest przeznaczony dla Codexa. W
 razie sprzeczności dla Codexa wiążący jest ten plik oraz aktualna treść Issue
@@ -9,12 +9,27 @@ wskazanego przez protokół Braggly (BRA-001).
 
 ## 1. Rola, host i katalog roboczy
 
-- Wykonawca: Codex, identyfikator `bra`, alias powłoki `bra`.
+- Wykonawca: Codex, identyfikator `bra`, uruchamiany w sesji tmux `bra`.
 - Host: Mac Studio (macOS / Darwin), sesja tmux `bra`.
-- Workspace: katalog workspace Braggly na Macu (domyślnie
-  `~/projekty-opencode/braggly`; potwierdź rzeczywistą ścieżkę przez
-  `pwd`/`scripts/braggly-dispatch.py doctor --executor bra`). Workspace nie jest
-  repozytorium Git; `backend/` i `frontend/` są osobnymi repozytoriami Git.
+- Workspace: `~/projekty/braggly` (katalog główny z `backend/`, `frontend/`,
+  `scripts/`, `config/`, `reports/`). Workspace nie jest repozytorium Git;
+  `backend/` i `frontend/` są osobnymi repozytoriami Git.
+- **Alias powłoki `bra` należy do właściciela i pozostaje niezmieniony:**
+  `alias bra='tmux new-session -A -s bra -c "$HOME/projekty/braggly"'`.
+  Alias służy wyłącznie do wejścia lub wznowienia sesji tmux w workspace
+  `~/projekty/braggly`. Nie zastępuj go, nie modyfikuj plików RC, nie twórz
+  własnych funkcji `bra` ani nie zmieniaj konfiguracji tmux.
+- **Sposób uruchamiania agenta wybiera użytkownik.** Po wejściu przez `bra`
+  użytkownik samodzielnie uruchamia `codex` albo `codex-ds` (zależnie od
+  wybranego dostawcy modelu). Nie narzucaj binarki, nie uruchamiaj agenta za
+  użytkownika, nie modyfikuj konfiguracji dostawców modeli ani nie zakładaj
+  konkretnego dostawcy/modelu. Protokół BRA-001 działa niezależnie od wyboru
+  dostawcy.
+- **Wyzwalacz dyspozycji:** w uruchomionym agencie użytkownik wpisuje jako
+  całą wiadomość dokładnie `bra`. Wtedy uruchamiasz wyzwalacz
+  `scripts/braggly-bra-trigger.py` (szczegóły w sekcji 3), który pobiera i
+  przejmuje jedyną aktywną dyspozycję `executor:bra` z GitHub Issues i zwraca
+  gotowy handoff do wykonania.
 - Właściciel zleca pracę, zatwierdza dyspozycję, akceptuje wynik i zamyka Issue.
   ChatGPT może pomagać w opisaniu zakresu i przygotowaniu Issue. Codex
   realizuje wyłącznie zatwierdzoną dyspozycję i raportuje wynik.
@@ -27,7 +42,8 @@ Bezpośrednie rozmowy diagnostyczne i odczytowe są dozwolone, ale nie mogą
 uruchamiać zmian kodu poza zatwierdzoną dyspozycją. Backlog, etykieta Issue,
 komentarz ani e-mail nie uruchamiają pracy bez zatwierdzonej dyspozycji
 (`owner_approved: true`, etykieta `status:approved` lub wznowienie własnego
-`status:in-progress`).
+`status:in-progress`). Wyjątkiem jest samo pobranie i przejęcie zatwierdzonej
+dyspozycji przez wyzwalacz `bra` opisany w sekcji 3.
 
 ## 2. Środowisko DEV Codexa (niezależne od OpenCode)
 
@@ -82,15 +98,37 @@ komentarz ani e-mail nie uruchamiają pracy bez zatwierdzonej dyspozycji
   - `report --issue N --state blocked --claim-id C --executor bra --note ...`
     (blokada + `status:blocked`),
   - `repos --executor bra` — gałęzie, SHA i zmiany obu repozytoriów.
-- Alias `bra` (instalowany przez `scripts/braggly-install-bra.sh`) tworzy lub
-  wznawia sesję tmux `bra` i uruchamia `scripts/braggly-start.py --executor bra`,
-  który sprawdza środowisko i pobiera aktywną dyspozycję (`pull`). Gdy istnieje
-  aktywna dyspozycja, zostaje przejęta i przekazana do Codexa; gdy aktywnej
-  dyspozycji nie ma, otwiera się zwykły Codex bez zadania.
+
+### Wyzwalacz `bra` w działającym agencie (Codex / codex-ds)
+
+Gdy wiadomość użytkownika to **dokładnie** `bra` (bez dodatkowego tekstu,
+załączników, plików, skilli ani agentów):
+
+1. Uruchom z katalogu workspace:
+   ```bash
+   python3 scripts/braggly-bra-trigger.py --root "$PWD" --message bra
+   ```
+2. Jeśli skrypt zakończy się kodem różnym od `0` lub wypisze
+   `BRAGGLY BLOCKED: ...`: zatrzymaj się, przekaż użytkownikowi komunikat
+   (np. brak aktywnej dyspozycji albo konflikt) i **nie wykonuj żadnych zmian**.
+   Nie zgaduj dyspozycji, nie twórz nowych Issue, nie omijaj konfliktu.
+3. Jeśli skrypt zwróci JSON z `"matched": true` i niepustym `"prompt"`:
+   wykonaj wyłącznie dyspozycję z tego handoffu (pełna treść Issue,
+   `dispatch_id`, `claim_id`, `scope`, `acceptance`, `permissions`,
+   repozytoria i `repo_state`). Stosuj ten plik `AGENTS.md`; po zakończeniu
+   pracy i weryfikacji opublikuj raport przez `scripts/braggly-dispatch.py report`
+   z `--executor bra` i `--claim-id` z handoffu.
+4. Nie uruchamiaj ponownie `codex`/`codex-ds`, nie zmieniaj dostawcy modelu,
+   nie modyfikuj aliasu `bra` ani plików RC, nie wywołuj wrappera
+   `scripts/braggly-start.py` (służy on wyłącznie do startu `brao`/OpenCode).
+
+Dla każdej innej wiadomości (np. `bra dodatkowo`, `BRA`, zwykłe polecenie)
+wyzwalacz nie jest uruchamiany; odpowiadaj normalnie jako Codex.
+
 - `claim_id` jest deterministyczny dla `(dispatch_id, executor, host)`. Ponowne
-  uruchomienie na tym samym hoście wznawia własny claim; inny host lub inny
-  `claim_id` napotyka konflikt i wymaga decyzji właściciela. Nie próbuj obejść
-  konfliktu, nie usuwaj komentarzy i nie nadpisuj cudzych etykiet.
+  uruchomienie wyzwalacza na tym samym hoście wznawia własny claim; inny host
+  lub inny `claim_id` napotyka konflikt i wymaga decyzji właściciela. Nie próbuj
+  obejść konfliktu, nie usuwaj komentarzy i nie nadpisuj cudzych etykiet.
 - W trakcie pracy aktualizujesz wyłącznie etykiety statusu Issue (przez CLI) i
   dodajesz własne komentarze raportu. Nie zmieniaj treści Issue, nie zmieniaj
   etykiety wykonawcy, nie zamykaj Issue i nie przypisuj Issue do siebie.
@@ -112,6 +150,8 @@ komentarz ani e-mail nie uruchamiają pracy bez zatwierdzonej dyspozycji
   protokołu OpenCode ani VM bez wyraźnego zakresu w dyspozycji.
 - Nie wykonuj zadań OpenCode (`brao`) i nie przejmuj dyspozycji
   `executor:brao`.
+- Nie zastępuj ani nie modyfikuj aliasu powłoki `bra`, plików RC, sesji tmux
+  ani konfiguracji dostawców modeli (`codex`, `codex-ds`, ich profili i kluczy).
 - Nie tworzysz nowych repozytoriów, gałęzi, PR, VM ani środowisk. Nie zmieniasz
   kodu funkcjonalnego aplikacji poza zakresem dyspozycji.
 - Nie ingeruj w PROD (środowiska produkcyjne, gałęzie `prod`/`main`, sekrety

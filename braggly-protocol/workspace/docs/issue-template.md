@@ -54,10 +54,13 @@ szablonu GitHub UI `.github/ISSUE_TEMPLATE/braggly-dispatch-bra.md` albo
 
 ## Typowe warianty
 
-- **Codex (Mac):** `"executor": "bra"`, etykiety `executor:bra` + `status:approved`,
-  `base_branch` pominięte albo istniejąca gałąź lokalna.
+- **Codex / codex-ds (Mac):** `"executor": "bra"`, etykiety `executor:bra` +
+  `status:approved`, `base_branch` pominięte albo istniejąca gałąź lokalna.
+  Uruchomienie: `bra` (istniejący alias otwiera sesję tmux w `~/projekty/braggly`),
+  ręcznie uruchom `codex` albo `codex-ds`, w agencie wpisz dokładnie `bra`.
 - **OpenCode (VM):** `"executor": "brao"`, etykiety `executor:brao` +
-  `status:approved`, `base_branch: "lai/development"`.
+  `status:approved`, `base_branch: "lai/development"`. Uruchomienie: alias
+  `brao` (auto-pull w wrapperze) albo ręcznie `opencode` + prompt `brao`.
 
 ## Po wykonaniu
 

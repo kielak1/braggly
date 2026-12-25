@@ -87,13 +87,17 @@ komentarz ani e-mail nie uruchamiają pracy bez zatwierdzonej dyspozycji
   - `report --issue N --state blocked --claim-id C --executor brao --note ...`
     (blokada + `status:blocked`),
   - `repos --executor brao` — gałęzie, SHA i zmiany obu repozytoriów.
-- Uruchomienie aliasu `brao` tworzy/wznawia sesję tmux `brao` i przez
+- Dotychczasowy sposób pracy z OpenCode pozostaje bez zmian. Uruchomienie
+  aliasu `brao` tworzy/wznawia sesję tmux `brao` i przez
   `scripts/braggly-start.py --executor brao` sprawdza środowisko oraz pobiera
   dyspozycję (`pull`). Gdy istnieje aktywna dyspozycja, zostaje ona przejęta i
   przekazana do modelu; gdy aktywnej dyspozycji nie ma, otwiera się zwykły
-  OpenCode bez zadania. Wpisanie dokładnie `brao` w promptcie OpenCode ponownie
-  pobiera/wznawia bieżącą dyspozycję (plugin `.opencode/plugins/braggly-dispatch`
-  i `scripts/braggly-brao-trigger.py`).
+  OpenCode bez zadania. Wpisanie dokładnie `brao` w promptcie OpenCode (również
+  przy ręcznie uruchomionym OpenCode w workspace) ponownie pobiera/wznawia
+  bieżącą dyspozycję (plugin `.opencode/plugins/braggly-dispatch` i
+  `scripts/braggly-brao-trigger.py`). Protokół nie zmienia konfiguracji
+  dostawców modeli OpenCode ani nie narzuca sposobu uruchamiania agenta poza
+  istniejącym aliasem `brao`.
 - `claim_id` jest deterministyczny dla `(dispatch_id, executor, host)`. Ponowne
   uruchomienie na tym samym hoście wznawia własny claim; inny host lub inny
   `claim_id` napotyka konflikt i wymaga decyzji właściciela. Nie próbuj obejść

@@ -213,6 +213,13 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict[str, Any]:
         branch = cfg.get("branch")
         if branch is not None and not _valid_branch_name(branch):
             raise ProtocolError(f"Nieprawidłowa gałąź wykonawcy {executor_id!r}: {branch!r}.")
+        workspace = cfg.get("workspace")
+        if workspace is not None and (
+            not isinstance(workspace, str)
+            or not workspace.strip()
+            or any(ch in workspace for ch in "\r\n\x00")
+        ):
+            raise ProtocolError(f"Pole workspace wykonawcy {executor_id!r} jest nieprawidłowe.")
         dev = cfg.get("dev", {})
         if not isinstance(dev, dict):
             raise ProtocolError(f"Pole dev wykonawcy {executor_id!r} musi być obiektem.")
@@ -317,6 +324,8 @@ def validate_instruction_files(root: Path, config: dict[str, Any], executor: str
         OPENCODE_SECTION,
         "brao",
         "braggly-dispatch.py",
+        "braggly-start.py",
+        "braggly-brao-trigger.py",
         "kielak1/braggly",
         "lai/development",
     )
@@ -330,7 +339,11 @@ def validate_instruction_files(root: Path, config: dict[str, Any], executor: str
     required_codex = (
         CODEX_INSTRUCTION_MARKER,
         "braggly-dispatch.py",
+        "braggly-bra-trigger.py",
         "kielak1/braggly",
+        "~/projekty/braggly",
+        "codex-ds",
+        "alias bra='tmux new-session -A -s bra",
     )
     missing_codex = [item for item in required_codex if item not in codex_text]
     if missing_codex or "Codex" not in first_line or "Braggly" not in first_line:
@@ -1879,7 +1892,11 @@ class BragglyProtocol:
             return {"ok": False, "checks": checks}
         try:
             self._check_env(ex)
-            record("environment", True, f"platforma={self.platform_name}, host={self.hostname}")
+            workspace = self.config["executors"][ex].get("workspace")
+            detail = f"platforma={self.platform_name}, host={self.hostname}"
+            if workspace:
+                detail += f", workspace={workspace}"
+            record("environment", True, detail)
         except ProtocolError as exc:
             record("environment", False, str(exc))
         try:
@@ -2222,7 +2239,9 @@ def render_handoff_prompt(handoff: dict[str, Any]) -> str:
         )
     else:
         intro = (
-            "Właściciel uruchomił alias `bra` i zatwierdził poniższą dyspozycję. "
+            "Właściciel zatwierdził poniższą dyspozycję i użył wyzwalacza `bra` w "
+            "działającym agencie (Codex albo codex-ds — niezależnie od wybranego "
+            "dostawcy modelu; alias `bra` służy wyłącznie do wejścia do sesji tmux). "
             "Dyspozycja została pobrana i zweryfikowana z GitHub Issues w `kielak1/braggly`, "
             "a następnie przejęta przez protokół Braggly. Realizuj wyłącznie tę dyspozycję.\n\n"
             "Stosuj `AGENTS.md`; `AGENTS.opencode.md` opisuje wyłącznie protokół "

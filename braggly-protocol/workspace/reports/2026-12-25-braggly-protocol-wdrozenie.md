@@ -3,7 +3,7 @@
 **Data:** 2026-12-25  \
 **Wykonawca wdrożenia:** OpenCode (`brao`, VM `lima-lai-agent`)  \
 **Centrum dyspozycji i raportów:** GitHub Issues `kielak1/braggly`  \
-**Status:** wdrożone i zweryfikowane dla `brao` (VM); opublikowane w `kielak1/braggly` na gałęzi `testy` w katalogu `braggly-protocol/` (commity `3930ee5`, `549186d` i commit raportowy na końcu gałęzi); przygotowane do instalacji z GitHuba na Macu dla `bra` (Codex).  
+**Status:** wdrożone i zweryfikowane dla `brao` (VM); opublikowane w `kielak1/braggly` na gałęzi `testy` w katalogu `braggly-protocol/` (commity `3930ee5`, `549186d` i commit raportowy na końcu gałęzi); przygotowane do instalacji z GitHuba na Macu dla `bra` (Codex / codex-ds). **Korekta mechanizmu uruchamiania Codexa z 2026-12-25:** alias `bra` pozostaje aliasem użytkownika (tylko tmux w `~/projekty/braggly`), agent jest uruchamiany ręcznie (`codex`/`codex-ds`), a dyspozycję pobiera wyzwalacz `bra` w agencie — szczegóły w [`2026-12-25-braggly-codex-trigger-fix.md`](2026-12-25-braggly-codex-trigger-fix.md).  
 **Publikacja:** [`braggly-protocol/` na gałęzi `testy`](https://github.com/kielak1/braggly/tree/testy/braggly-protocol)  \
 **Commit dystrybucji:** `3930ee5c89c93563fcacaaddf6af0c1da83f5eec` (poprawka instalatora: `549186d3699dae439c37769922980229eceb05db`)  \
 **Raport w repo:** [`braggly-protocol/workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md)
@@ -89,20 +89,22 @@ Dokumentacja:
 | `AGENTS.md` | instrukcje Codex (`bra`), protokół BRA-001, granice, DEV |
 | `config/braggly-protocol.json` | konfiguracja executorów, statusów, repozytoriów i DEV |
 | `scripts/braggly-dispatch.py` | CLI protokołu (status/list/validate/find-active/claim/handoff/pull/report/repos/doctor/setup-labels) |
-| `scripts/braggly-start.py` | wrapper startowy aliasu: preflight → pull → uruchomienie agenta |
+| `scripts/braggly-start.py` | wrapper startowy wyłącznie `brao`/OpenCode: preflight → pull → uruchomienie OpenCode (nie uruchamia Codexa) |
+| `scripts/braggly-bra-trigger.py` | wyzwalacz promptu `bra` w działającym agencie (Codex/codex-ds): pull → handoff JSON |
 | `scripts/braggly-brao-trigger.py` | trigger promptu `brao` dla pluginu OpenCode |
 | `scripts/braggly-install-brao-alias.sh` | instalator aliasu `brao` (bash/zsh, backup, idempotencja) |
-| `scripts/braggly-install-bra.sh` | instalator aliasu `bra` dla Maca (wymaga macOS poza `--dry-run`) |
+| `scripts/braggly-install-bra.sh` | weryfikator integracji `bra` (nie modyfikuje aliasu/RC/konfiguracji dostawców) |
 | `scripts/braggly-protocol-install.py` | instalator/aktualizator protokołu z GitHuba (instalowany też jako `braggly-protocol/install.py`) |
 | `.opencode/plugins/braggly-dispatch/index.ts` | pasywny plugin promptu OpenCode |
 | `.opencode/opencode.jsonc` | rejestracja lokalnego pluginu ścieżką absolutną (generowany lokalnie przez instalator) |
-| `tests/test_braggly_protocol.py` | 54 testy jednostkowe offline (fake GitHub API, tymczasowe repo Git i RC, instalator protokołu) |
+| `tests/test_braggly_protocol.py` | 57 testów jednostkowych offline (fake GitHub API, tymczasowe repo Git i RC, wyzwalacze `bra`/`brao`, instalator protokołu) |
 | `docs/BRA-001-protocol.md` | dokumentacja protokołu |
 | `docs/issue-template.md` | szablon Issue dyspozycji |
 | `docs/operations.md` | runbook codziennej obsługi |
 | `docs/mac-codex-install.md` | instrukcja instalacji `bra` na Macu |
 | `docs/INSTALL-FROM-GITHUB.md` | instalacja/aktualizacja z GitHuba, wybór gałęzi `testy`, weryfikacja |
 | `reports/2026-12-25-braggly-protocol-wdrozenie.md` | ten raport |
+| `reports/2026-12-25-braggly-codex-trigger-fix.md` | raport korekty mechanizmu uruchamiania Codexa (`bra`) |
 
 Pliki wcześniejsze (`reports/2026-12-25-braggly-repository-state.md`,
 `reports/2026-12-24-*`, `scripts/run-with-env.py`, skrypty startowe DEV)
@@ -232,38 +234,42 @@ python3 scripts/braggly-dispatch.py report \
   --note "Powód blokady i wymagana decyzja właściciela."
 ```
 
-### `bra` — Codex na Macu
+### `bra` — Codex / codex-ds na Macu
 
 Po instalacji protokołu z GitHuba na Macu (sekcja 1 `docs/mac-codex-install.md`
-i `docs/INSTALL-FROM-GITHUB.md`) i wykonaniu procedury z
-`docs/mac-codex-install.md`:
+i `docs/INSTALL-FROM-GITHUB.md`):
 
-```bash
-bra
-```
-
-- Sesja tmux `bra`: preflight → `pull` → `codex --cd <workspace> <prompt>`
-  albo `codex --cd <workspace>` bez zadania.
-- Raporty: te same komendy CLI z `--executor bra`; DEV Codexa aktualizowany
-  wyłącznie lokalną procedurą na Macu.
+1. Wpisz `bra` — istniejący alias
+   `alias bra='tmux new-session -A -s bra -c "$HOME/projekty/braggly"'`
+   pozostaje niezmieniony i otwiera wyłącznie sesję tmux w `~/projekty/braggly`.
+2. W sesji uruchom samodzielnie `codex` albo `codex-ds` (wybór dostawcy modelu
+   należy do użytkownika; protokół nie zmienia konfiguracji dostawców).
+3. W agencie wpisz dokładnie `bra`. Zgodnie z `AGENTS.md` agent uruchomi
+   `python3 scripts/braggly-bra-trigger.py --root "$PWD" --message bra`,
+   pobierze/przejmie dyspozycję i wykona handoff; błąd → `BRAGGLY BLOCKED`,
+   brak zmian. Raporty: CLI z `--executor bra`; DEV Codexa aktualizowany
+   wyłącznie lokalną procedurą na Macu.
 
 ## 5. Blokady i ryzyka pozostałe po wdrożeniu
 
 1. **Brak dostępu z VM do Maca** — nie można było zainstalować protokołu z
-   GitHuba na Macu, zainstalować aliasu `bra`, zweryfikować DEV Codexa ani
-   przetestować `codex`. Pliki są dostępne w `kielak1/braggly` na gałęzi
-   `testy` (`braggly-protocol/`); wymagane działanie właściciela/Codexa na Macu
-   według `docs/mac-codex-install.md` i `docs/INSTALL-FROM-GITHUB.md`. Instalator
-   nie wymaga kopiowania plików z VM ani sekretów i nie nadpisuje plików DEV.
-2. **Nieznana ścieżka i gałąź robocza Codexa** — config ma `branch: null` dla
-   `bra`; rzeczywista gałąź i katalog workspace na Macu muszą zostać potwierdzone
-   w handoffie/raporcie. Jeśli właściciel chce sztywnej walidacji gałęzi, może
-   ustawić `branch` w configu po potwierdzeniu nazwy.
-3. **Niezweryfikowana składnia CLI `codex`** — wrapper zakłada
-   `codex --cd <workspace> <prompt>` (lub `codex --cd <workspace>` bez
-   dyspozycji); brak `codex` w VM uniemożliwił weryfikację. Przed pierwszym
-   użyciem sprawdź `codex --help`; jeśli składnia jest inna, wrapper wymaga
-   dostosowania w ramach zatwierdzonej zmiany (lub `BRAGGLY_CODEX_BIN`).
+   GitHuba na Macu ani zweryfikować DEV Codexa. Protokół nie instaluje już
+   aliasu `bra` i nie modyfikuje powłoki: istniejący alias
+   `alias bra='tmux new-session -A -s bra -c "$HOME/projekty/braggly"'`
+   pozostaje bez zmian, użytkownik uruchamia `codex` albo `codex-ds` ręcznie i
+   wpisuje `bra` w agencie. Wymagane działanie właściciela na Macu według
+   `docs/mac-codex-install.md` i `docs/INSTALL-FROM-GITHUB.md`. Instalator nie
+   wymaga kopiowania plików z VM ani sekretów i nie nadpisuje plików DEV.
+2. **Nieznana gałąź robocza Codexa** — config ma `branch: null` dla `bra`;
+   rzeczywista gałąź lokalna na Macu musi zostać potwierdzona w handoffie/
+   raporcie. Workspace Codexa jest ustawiony w config jako `~/projekty/braggly`.
+   Jeśli właściciel chce sztywnej walidacji gałęzi, może ustawić `branch` w
+   configu po potwierdzeniu nazwy.
+3. **Rzeczywisty test wyzwalacza `bra` w agencie Codex/codex-ds i DEV Codexa**
+   — brak dostępu z VM do Maca oraz brak modelu w testach offline; wyzwalacz
+   `scripts/braggly-bra-trigger.py` jest przetestowany jednostkowo. Na Macu
+   sprawdź, że agent stosuje `AGENTS.md` i wywołuje wyzwalacz po wpisaniu `bra`
+   (bez narzucania dostawcy modelu).
 4. **Brak rzeczywistego testu end-to-end** — nie utworzono testowego Issue na
    zdalnym repo (wymaga decyzji właściciela). Po utworzeniu pierwszego
    zatwierdzonego Issue warto sprawdzić pełny cykl pull → praca → raport →
@@ -339,10 +345,16 @@ python3 -m unittest discover -s tests -v
   [`docs/INSTALL-FROM-GITHUB.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/docs/INSTALL-FROM-GITHUB.md)):
 
 ```bash
-ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
+# Mac (bra): ~/projekty/braggly; VM (brao): ~/projekty-opencode/braggly
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty/braggly}"
 curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
   | python3 - --root "$ROOT" --ref testy
 ```
+
+**Aktualizacja 2026-12-25:** korekta mechanizmu uruchamiania Codexa jest opisana
+w [`2026-12-25-braggly-codex-trigger-fix.md`](2026-12-25-braggly-codex-trigger-fix.md);
+alias `bra` pozostaje aliasem użytkownika, a wyzwalacz `bra` działa w
+uruchomionym agencie `codex`/`codex-ds`.
 
 > `raw.githubusercontent.com/.../testy/...` jest buforowany przez CDN GitHuba
 > (`max-age=300`, do 5 min) — bezpośrednio po pushu URL gałęzi może chwilowo
