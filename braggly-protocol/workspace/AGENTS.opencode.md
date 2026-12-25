@@ -210,3 +210,7 @@ etykiety wykonawcy. Konflikt między hostami lub zmiana treści dyspozycji po
 przejęciu jest wykrywany i przerywa pracę — nie wolno go automatycznie
 rozwiązywać ani ponawiać z innym `claim_id`. Zgłoś blokadę i czekaj na decyzję
 właściciela.
+
+## Dostęp do usług zewnętrznych
+
+Źródłem istniejących credentiali Railway, Vercel, Cloudflare i Backblaze B2 jest Mac Studio; sprawdź w pierwszej kolejności `~/.config/serwisy-zewnetrzne/` na tym hoście. Nie wypisuj ani nie publikuj wartości sekretów. OpenCode w VM korzysta z istniejącego autoryzowanego dostępu, a jeśli nie ma dostępu do hosta, zgłasza konkretną brakującą ścieżkę dostępu i przekazuje weryfikację Codexowi na Macu; nie utożsamiaj braku lokalnego tokena z brakiem credentiali. Nie generuj nowych kluczy ani nie kopiuj sekretów bez upoważnienia.
