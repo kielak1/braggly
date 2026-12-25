@@ -3,7 +3,10 @@
 **Data:** 2026-12-25  \
 **Wykonawca wdrożenia:** OpenCode (`brao`, VM `lima-lai-agent`)  \
 **Centrum dyspozycji i raportów:** GitHub Issues `kielak1/braggly`  \
-**Status:** wdrożone i zweryfikowane dla `brao` (VM); opublikowane w `kielak1/braggly` na gałęzi `testy` w katalogu `braggly-protocol/`; przygotowane do instalacji z GitHuba na Macu dla `bra` (Codex).
+**Status:** wdrożone i zweryfikowane dla `brao` (VM); opublikowane w `kielak1/braggly` na gałęzi `testy` w katalogu `braggly-protocol/` (commity `3930ee5`, `549186d` i commit raportowy na końcu gałęzi); przygotowane do instalacji z GitHuba na Macu dla `bra` (Codex).  
+**Publikacja:** [`braggly-protocol/` na gałęzi `testy`](https://github.com/kielak1/braggly/tree/testy/braggly-protocol)  \
+**Commit dystrybucji:** `3930ee5c89c93563fcacaaddf6af0c1da83f5eec` (poprawka instalatora: `549186d3699dae439c37769922980229eceb05db`)  \
+**Raport w repo:** [`braggly-protocol/workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md)
 
 ## 1. Opis wdrożonego protokołu
 
@@ -93,7 +96,7 @@ Dokumentacja:
 | `scripts/braggly-protocol-install.py` | instalator/aktualizator protokołu z GitHuba (instalowany też jako `braggly-protocol/install.py`) |
 | `.opencode/plugins/braggly-dispatch/index.ts` | pasywny plugin promptu OpenCode |
 | `.opencode/opencode.jsonc` | rejestracja lokalnego pluginu ścieżką absolutną (generowany lokalnie przez instalator) |
-| `tests/test_braggly_protocol.py` | 53 testy jednostkowe offline (fake GitHub API, tymczasowe repo Git i RC, instalator protokołu) |
+| `tests/test_braggly_protocol.py` | 54 testy jednostkowe offline (fake GitHub API, tymczasowe repo Git i RC, instalator protokołu) |
 | `docs/BRA-001-protocol.md` | dokumentacja protokołu |
 | `docs/issue-template.md` | szablon Issue dyspozycji |
 | `docs/operations.md` | runbook codziennej obsługi |
@@ -118,24 +121,47 @@ utworzono w ramach wdrożenia.
 - Utworzono etykiety protokołu: `executor:bra`, `executor:brao`,
   `status:approved`, `status:in-progress`, `status:review`, `status:blocked`
   (drugie uruchomienie `setup-labels`: wszystkie `unchanged`).
-- Nie utworzono żadnego Issue, PR ani gałęzi. Nie zmieniano istniejących Issues
-  (wcześniej brak Issues w repo).
+- Opublikowano kompletną dystrybucję protokołu na istniejącej gałęzi `testy`
+  (fast-forward z `90bfb55`, bez force, bez nowej gałęzi i PR):
+  - `3930ee5c89c93563fcacaaddf6af0c1da83f5eec` — dodanie
+    `braggly-protocol/` (`README.md`, `install.py`, `workspace/`) oraz
+    `.github/ISSUE_TEMPLATE/braggly-dispatch-bra.md` i
+    `braggly-dispatch-brao.md` (20 plików),
+  - `549186d3699dae439c37769922980229eceb05db` — poprawka odczytu odpowiedzi
+    GitHub Git Trees API (`tree` zamiast `entries`) w `install.py` i test
+    regresyjny w `workspace/tests/test_braggly_protocol.py`,
+  - kolejny commit na końcu gałęzi `testy` aktualizuje raport i dokumentację
+    instalacji (bez zmian kodu protokołu).
+- Nie utworzono żadnego Issue ani PR. Nie zmieniano istniejących Issues
+  (wcześniej brak Issues w repo). `prod`, `main` i `dev` pozostały nietknięte
+  (`592a8e5`, `1c0acac`, `8b5182d`). Brak nowych deploymentów Railway
+  (liczba wpisów w Deployments API nadal 30; 0 dla nowych commitów) i brak
+  uruchomień GitHub Actions (`total_count = 0`).
 
 ### Repozytoria aplikacyjne
 
-- `backend/` — bez zmian (`lai/development`, `592a8e5a3ac8…`, clean).
+- `backend/` (repo `kielak1/braggly`) — lokalna gałąź `lai/development` wskazuje
+  teraz na commit raportowy (poprzednio `592a8e5…` = `origin/prod`); nowe
+  commity (`3930ee5`, `549186d` i commit raportowy) dotyczą wyłącznie
+  `braggly-protocol/` i `.github/ISSUE_TEMPLATE/`, nie zmieniają żadnego pliku
+  kodu aplikacji. Push wykonano wyłącznie na istniejącą gałąź `testy`
+  (`HEAD:refs/heads/testy`); nie pushowano na `lai/development`, `prod`,
+  `main` ani `dev`.
 - `frontend/` — bez zmian (`lai/development`, `0dce4fa2e879…`); zachowane
   lokalne ` M next.config.mjs` i `?? .env.local`.
-- Brak commitów, `git push`, nowych gałęzi, PR i zmian w PROD.
+- Brak zmian w PROD, brak PR, brak nowych gałęzi, brak commitów z sekretami
+  lub plikami DEV.
 
 ## 3. Wyniki weryfikacji
 
 | Test / sprawdzenie | Wynik | Szczegóły |
 |---|---|---|
 | `python3 -m py_compile scripts/braggly-protocol-install.py scripts/braggly-dispatch.py scripts/braggly-brao-trigger.py scripts/braggly-start.py tests/test_braggly_protocol.py` | PASS | brak błędów składni |
-| `python3 -m unittest discover -s tests` | PASS | **53 testy, 0 błędów**; testy offline: walidacja kontraktu i etykiet, claim/resume/konflikt, zmiana digestu, handoff, raporty `reported`/`blocked`, idempotencja i odzyskanie po błędzie POST/etykiety, brak zamykania Issue, `setup_labels` (tworzenie/aktualizacja/422 race), `find-active`, walidacja hosta, snapshot repo, `doctor`, `braggly-start.py` (idle/dispatch/blocked), trigger `brao`, instalatory `brao`/`bra`, instalator/aktualizator protokołu (CREATE/UPDATE/UNCHANGED, `--dry-run`, kopie zapasowe, ochrona plików DEV i `.env`, odrzucanie niedozwolonych ścieżek i brakujących plików) |
+| `python3 -m unittest discover -s tests` | PASS | **54 testy, 0 błędów**; testy offline: walidacja kontraktu i etykiet, claim/resume/konflikt, zmiana digestu, handoff, raporty `reported`/`blocked`, idempotencja i odzyskanie po błędzie POST/etykiety, brak zamykania Issue, `setup_labels` (tworzenie/aktualizacja/422 race), `find-active`, walidacja hosta, snapshot repo, `doctor`, `braggly-start.py` (idle/dispatch/blocked), trigger `brao`, instalatory `brao`/`bra`, instalator/aktualizator protokołu (CREATE/UPDATE/UNCHANGED, `--dry-run`, kopie zapasowe, ochrona plików DEV i `.env`, odrzucanie niedozwolonych ścieżek i brakujących plików, parser Git Trees API po kluczu `tree` i pobieranie po `commit_sha`) |
 | Instalator protokołu na tymczasowym workspace (`--source-dir backend`, `--dry-run` i instalacja) | PASS | utworzono 18 plików; `AGENTS.md`, skrypty, plugin, docs i raport zainstalowane; pliki chronione `frontend/next.config.mjs`, `frontend/.env.local`, `backend/.env`, `dev-secrets/*` nienaruszone; `scripts/braggly-protocol-install.py` i `.opencode/opencode.jsonc` wygenerowane lokalnie |
+| Instalacja z GitHuba na tymczasowym workspace (`curl raw .../<SHA>/braggly-protocol/install.py \| python3 - --root ... --ref testy`) | PASS | użyto pełnego SHA `549186d…`; utworzono 18 plików; `.braggly/protocol-version.json`: `source = github:kielak1/braggly@testy`, `source_ref = testy`, `commit_sha = 549186d3699dae439c37769922980229eceb05db`; pliki chronione `frontend/next.config.mjs`, `frontend/.env.local`, `backend/.env`, `dev-secrets/x` nienaruszone; `.opencode/opencode.jsonc` wygenerowany lokalnie; drugie uruchomienie lokalnego instalatora: `bez_zmian=18` (idempotentne) |
 | `sh -n scripts/braggly-install-brao-alias.sh scripts/braggly-install-bra.sh` | PASS | brak błędów składni |
+| Weryfikacja pushu: `git ls-remote`, GitHub API, Deployments API, Actions API | PASS | `refs/heads/testy = 549186d…` po drugim pushu; `prod=592a8e5`, `main=1c0acac`, `dev=8b5182d` bez zmian; deploymenty: nadal 30, 0 dla `3930ee5` i `549186d`; Actions runs: 0; brak status/check-runs; plik `raw .../<SHA>/braggly-protocol/install.py` zgodny z workspace (SHA-256 `6ea1106e…`) |
 | `python3 scripts/braggly-dispatch.py doctor --executor brao --offline` | PASS | `ok: true`; executor/environment/instructions/repositories |
 | `python3 scripts/braggly-dispatch.py doctor --executor brao` | PASS | dodatkowo `github_auth: ok` |
 | `python3 scripts/braggly-dispatch.py setup-labels` (1. i 2. raz) | PASS | pierwsze: 6 × `created`; drugie: 6 × `unchanged`; `gh label list` potwierdza etykiety |
@@ -266,3 +292,60 @@ python3 scripts/braggly-dispatch.py repos --executor brao
 python3 scripts/braggly-dispatch.py status --executor brao
 python3 -m unittest discover -s tests -v
 ```
+
+## 7. Publikacja w GitHub i linki
+
+- Repozytorium: [`kielak1/braggly`](https://github.com/kielak1/braggly)
+- Gałąź: [`testy`](https://github.com/kielak1/braggly/tree/testy)
+- Katalog dystrybucji:
+  [`braggly-protocol/`](https://github.com/kielak1/braggly/tree/testy/braggly-protocol)
+- Instalator:
+  [`braggly-protocol/install.py`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/install.py)
+- README dystrybucji:
+  [`braggly-protocol/README.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/README.md)
+- Workspace protokołu:
+  [`braggly-protocol/workspace/`](https://github.com/kielak1/braggly/tree/testy/braggly-protocol/workspace)
+- Instrukcje:
+  [`AGENTS.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/AGENTS.md),
+  [`AGENTS.opencode.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/AGENTS.opencode.md)
+- Konfiguracja:
+  [`config/braggly-protocol.json`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/config/braggly-protocol.json)
+- Skrypty:
+  [`scripts/` w repo](https://github.com/kielak1/braggly/tree/testy/braggly-protocol/workspace/scripts)
+- Dokumentacja:
+  [`docs/` w repo](https://github.com/kielak1/braggly/tree/testy/braggly-protocol/workspace/docs),
+  w tym
+  [`INSTALL-FROM-GITHUB.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/docs/INSTALL-FROM-GITHUB.md)
+  i [`BRA-001-protocol.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/docs/BRA-001-protocol.md)
+- Testy:
+  [`tests/test_braggly_protocol.py`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/tests/test_braggly_protocol.py)
+- Plugin OpenCode:
+  [`.opencode/plugins/braggly-dispatch/index.ts`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/.opencode/plugins/braggly-dispatch/index.ts)
+- Raport wdrożeniowy w repo:
+  [`reports/2026-12-25-braggly-protocol-wdrozenie.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md)
+- Szablony Issue:
+  [`.github/ISSUE_TEMPLATE/`](https://github.com/kielak1/braggly/tree/testy/.github/ISSUE_TEMPLATE)
+  ([`bra`](https://github.com/kielak1/braggly/blob/testy/.github/ISSUE_TEMPLATE/braggly-dispatch-bra.md),
+  [`brao`](https://github.com/kielak1/braggly/blob/testy/.github/ISSUE_TEMPLATE/braggly-dispatch-brao.md))
+- Commity publikacji:
+  - [`3930ee5c89c93563fcacaaddf6af0c1da83f5eec`](https://github.com/kielak1/braggly/commit/3930ee5c89c93563fcacaaddf6af0c1da83f5eec)
+    — dystrybucja protokołu (20 plików),
+  - [`549186d3699dae439c37769922980229eceb05db`](https://github.com/kielak1/braggly/commit/549186d3699dae439c37769922980229eceb05db)
+    — poprawka parsera Git Trees API w instalatorze + test regresyjny.
+  - Commit raportowy (aktualizacja tego raportu i `docs/INSTALL-FROM-GITHUB.md`)
+    znajduje się na końcu gałęzi `testy`; jego SHA podaje końcowe podsumowanie
+    wdrożenia.
+- Szybka instalacja z GitHuba na obu maszynach (pełny opis:
+  [`docs/INSTALL-FROM-GITHUB.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/docs/INSTALL-FROM-GITHUB.md)):
+
+```bash
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
+curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
+  | python3 - --root "$ROOT" --ref testy
+```
+
+> `raw.githubusercontent.com/.../testy/...` jest buforowany przez CDN GitHuba
+> (`max-age=300`, do 5 min) — bezpośrednio po pushu URL gałęzi może chwilowo
+> zwracać poprzednią wersję. Dla instalacji powtarzalnej użyj URL-i `--ref` z
+> pełnym SHA commita (`549186d3699dae439c37769922980229eceb05db` lub nowszego
+> z gałęzi `testy`). Szczegóły w `docs/INSTALL-FROM-GITHUB.md`.

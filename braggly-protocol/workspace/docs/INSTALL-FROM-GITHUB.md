@@ -86,6 +86,24 @@ Domyślnie instalator pobiera drzewo GitHuba dla podanego ref, ustala dokładny
 właśnie commita (snapshot jest spójny w ramach jednego uruchomienia). SHA
 źródła i hashe plików są zapisywane w `.braggly/protocol-version.json`.
 
+> **Pamięć podręczna CDN:** `raw.githubusercontent.com/.../testy/...` jest
+> buforowany przez CDN GitHuba (`Cache-Control: max-age=300`, do 5 minut).
+> Bezpośrednio po pushu URL gałęzi może więc chwilowo zwracać poprzednią wersję
+> pliku, mimo że commit na gałęzi jest już nowy. Sam instalator zawsze pobiera
+> pliki po rozwiązanym `commit_sha` (URL z pełnym SHA), więc po uruchomieniu
+> działa na spójnym snapshotcie. Dla powtarzalnej instalacji można od razu
+> wskazać pełny SHA w URL i w `--ref`:
+>
+> ```bash
+> SHA=<pełny-40-znakowy-SHA>
+> curl -fsSL "https://raw.githubusercontent.com/kielak1/braggly/$SHA/braggly-protocol/install.py" \
+>   | python3 - --root "$ROOT" --ref "$SHA"
+> ```
+>
+> Gdy bootstrap z URL gałęzi zwróci błąd `GitHub nie zwrócił listy plików
+> drzewa` (starsza wersja `install.py`), odczekaj do wygaśnięcia cache lub
+> użyj URL z SHA.
+
 ## 3. Weryfikacja po instalacji / aktualizacji
 
 ```bash
@@ -141,6 +159,25 @@ Protokół jest publikowany na istniejącej gałęzi `testy` repozytorium
 - Po push należy potwierdzić w GitHub Deployments API, że nie powstał żaden
   nowy deployment produkcyjny (`prod`/`production`), a następnie można wykonać
   instalację/aktualizację na obu maszynach zgodnie z sekcją 1.
+
+### Wynik publikacji (2026-12-25)
+
+- Push na istniejącą gałąź `testy` wykonany jako fast-forward:
+  `90bfb55..3930ee5` (dystrybucja protokołu), następnie `3930ee5..549186d`
+  (poprawka parsera odpowiedzi Git Trees API + test regresyjny). Nową gałąź,
+  PR ani Issue nie utworzono.
+- GitHub Deployments API: liczba deploymentów pozostała **30** (bez zmian),
+  dla commitów `3930ee5` i `549186d` liczba deploymentów wynosi **0**;
+  najnowszy wpis to nadal `592a8e5` (2026-12-23).
+- GitHub Actions: `total_count = 0`; statusy/check-runs dla `testy`: brak.
+- Niezmienione zdalne gałęzie: `prod` = `592a8e5`, `main` = `1c0acac`,
+  `dev` = `8b5182d`.
+- Instalacja z GitHuba zweryfikowana na tymczasowym workspace: pobranie
+  `install.py` po pełnym SHA `549186d...` + `--ref testy` utworzyło 18 plików
+  protokołu, zapisało `.braggly/protocol-version.json` z
+  `commit_sha = 549186d3699dae439c37769922980229eceb05db` i pozostawiło
+  nienaruszone pliki chronione; drugie uruchomienie lokalnego instalatora
+  było idempotentne (`bez_zmian=18`).
 
 ## 6. Powiązane pliki w repozytorium
 
