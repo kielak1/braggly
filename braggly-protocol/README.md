@@ -9,7 +9,8 @@ gałęzi `testy`:
 - `workspace/` — pliki instalowane w katalogu workspace Braggly:
   `AGENTS.md`, `AGENTS.opencode.md`, `config/braggly-protocol.json`,
   `scripts/braggly-*.py` (m.in. wyzwalacz `braggly-bra-trigger.py` dla
-  działającego agenta Codexa/codex-ds), instalator aliasu `brao`, weryfikator
+  działającego agenta Codexa/codex-ds oraz mechanizm synchronizacji
+  `braggly-sync.py`), instalator aliasu `brao`, weryfikator
   integracji `bra` (bez modyfikacji aliasu/RC), dokumentacja `docs/`, testy
   offline `tests/`, plugin OpenCode `.opencode/plugins/braggly-dispatch/` oraz
   raporty w `reports/`,
@@ -46,7 +47,18 @@ Instalator podmienia wyłącznie pliki protokołu, zapisuje kopie zmienianych
 plików w `.braggly/backups/protocol-<timestamp>/` i metadane wersji (SHA
 commita źródła) w `.braggly/protocol-version.json`. Nie modyfikuje kodu
 aplikacji (`backend/`, `frontend/`), plików `.env*`, `dev-secrets/*`,
-`frontend/next.config.mjs` ani plików RC powłok.
+`frontend/next.config.mjs`, `frontend/src/styles/globals.css`, stashy Git ani
+plików RC powłok.
+
+Synchronizacja zaakceptowanego kodu aplikacji (`scripts/braggly-sync.py`) jest
+oddzielona od protokołu: źródła to backend `origin/prod` i frontend
+`origin/main`, a protokół pozostaje w `braggly-protocol/` na gałęzi `testy`.
+Skrypt domyślnie tylko planuje (odczytowo), blokuje konflikty, nieznany lokalny
+kod, zmiany sekretów/plików chronionych i rozbieżne historie bez utraty danych,
+nie pushuje i nie wdraża. PROD wymaga osobnej zgody właściciela
+(`--mode prod --owner-consent-prod BRA-...`; `--apply` w PROD jest zabronione).
+Każdy wykonawca synchronizuje samodzielnie własne kopie robocze i raportuje
+własne DEV URL/SHA.
 
 ## Dokumentacja
 

@@ -118,6 +118,10 @@ python3 scripts/braggly-dispatch.py find-active --executor brao
 
 # gałęzie, SHA, upstream, zmiany obu repozytoriów
 python3 scripts/braggly-dispatch.py repos --executor brao
+
+# plan synchronizacji zaakceptowanego kodu (odczytowy, bez mutacji)
+python3 scripts/braggly-sync.py --executor brao --repo all
+python3 scripts/braggly-sync.py --executor brao --check-dev
 ```
 
 Dla Codexa na Macu analogicznie z `--executor bra` (w katalogu
@@ -269,7 +273,8 @@ Oczekiwane: frontend HTTP 200; backend bez uwierzytelnienia HTTP 403 (to
 normalne). Nie modyfikuj `bragglydev`/`bragglybackenddev`, PROD ani `local-ai-platform`.
 Nie uruchamiaj `git clean`, `git reset --hard`, `git stash`, `git rebase`,
 `git checkout` na inną gałąź, `git push`; nie twórz PR ani gałęzi. Chroń
-`frontend/next.config.mjs` i `frontend/.env.local`.
+`frontend/next.config.mjs`, `frontend/.env.local`, `frontend/src/styles/globals.css`,
+`dev-secrets/` i istniejące stashe Git.
 
 ## 7. Rozwiązywanie sytuacji
 
@@ -282,20 +287,43 @@ Nie uruchamiaj `git clean`, `git reset --hard`, `git stash`, `git rebase`,
 | `AmbiguousDispatchError` | więcej niż jedna aktywna dyspozycja wykonawcy; właściciel zostawia jedną |
 | `Treść dyspozycji ... zmieniła się po przejęciu` | właściciel zmienił Issue po claimie; stop i decyzja właściciela |
 | `BRAGGLY BLOCKED` przy starcie `brao` | preflight/pull nie przeszedł; napraw środowisko/konflikt i uruchom alias ponownie |
+| `braggly-sync.py` kod `2` / `blocked: true` | plan zablokowany (konflikt, nieznany lokalny kod, sekret, plik chroniony, rozbieżna historia, PROD bez zgody); nie obchodź blokady, zgłoś właścicielowi |
+| `PROD_CONSENT_REQUIRED` / `PROD_APPLY_FORBIDDEN` | brak osobnej zgody właściciela na PROD albo próba apply w trybie PROD; mechanizm nie zmienia PROD i nie wdraża |
+| `protocol.update_available: true` | protokół na `testy` jest nowszy; zaktualizuj przez `scripts/braggly-protocol-install.py --ref testy` oddzielnie od synchronizacji aplikacji |
 | `opencode` nie widzi pluginu | sprawdź `.opencode/opencode.jsonc` (absolutna ścieżka) i `OPENCODE_CONFIG`; nie testuj promptem modelu bez dyspozycji |
 | Codex/codex-ds nie reaguje na `bra` | sprawdź, czy pracujesz w `~/projekty/braggly` z `AGENTS.md` i czy wpisano dokładnie `bra`; uruchom ręcznie `python3 scripts/braggly-bra-trigger.py --root "$PWD" --message bra` tylko do diagnostyki, bez omijania protokołu |
 
-## 8. Synchronizacja po akceptacji
+## 8. Synchronizacja zaakceptowanego kodu (mechanizm lokalny)
 
 1. Wykonawca publikuje raport; Issue pozostaje otwarte (`status:review`).
-2. Właściciel weryfikuje i zamyka Issue po akceptacji.
-3. Do zamknięcia Issue wykonawca nie synchronizuje kodu z innymi środowiskami.
-4. Po akceptacji właściciel decyduje o przeniesieniu commitów (SHA z raportu) do
+2. Właściciel weryfikuje i zamyka Issue po akceptacji; do zamknięcia Issue nie
+   synchronizujemy kodu z innymi środowiskami.
+3. Po akceptacji właściciel decyduje o przeniesieniu commitów (SHA z raportu) do
    właściwej gałęzi wydawniczej/środowiska według swojej procedury.
-5. Po ogłoszeniu zakończenia synchronizacji wykonawca może zaktualizować lokalną
-   gałąź wyłącznie przez `git fetch` + `git merge --ff-only`, na czystym drzewie
-   (poza chronionymi plikami DEV) i bez tworzenia nowej gałęzi. Rozbieżność,
-   brudne drzewo lub konflikt → stop i blokada; bez `reset --hard`/`stash`/`clean`.
+4. Przed kolejnym zadaniem aplikacyjnym wykonawca samodzielnie uruchamia plan:
+   `python3 scripts/braggly-sync.py --executor <bra|brao> --repo all`
+   (opcjonalnie `--fetch` tylko za zgodą dyspozycji). Plan jest odczytowy i
+   pokazuje źródła (`backend origin/prod`, `frontend origin/main`), SHA,
+   klasyfikację commitów protokołu, stan plików chronionych/stashy, DEV URL/SHA
+   oraz `protocol.update_available`. `--apply` wykonuje wyłącznie lokalną
+   operację, tylko gdy plan nie jest zablokowany i dyspozycja na to pozwala.
+5. Blokady (kod `2`) bez utraty danych: rozbieżne historie bez wspólnego
+   przodka, lokalne commity poza ścieżkami protokołu, nieznane lokalne zmiany
+   lub pliki nieśledzone, zmiany staged, modyfikacje sekretów, zmiany źródła w
+   chronionych ścieżkach (`next.config.mjs`, `src/styles/globals.css`,
+   `.env.local`) lub sekretach, konflikty scalenia, operacja Git w toku, zmiana
+   `dev-secrets/`, plików chronionych lub stashy. Zablokowanego planu nie
+   obchodź — zgłoś blokadę/wyjaśnij stan z właścicielem.
+6. Protokół aktualizuj oddzielnie przez `scripts/braggly-protocol-install.py`
+   (`--ref testy`); nigdy nie mieszaj commitów protokołu z kodem aplikacji.
+7. PROD wymaga osobnej zgody właściciela: `--mode prod` bez
+   `--owner-consent-prod BRA-...` → blokada `PROD_CONSENT_REQUIRED`; `--apply`
+   w trybie PROD → `PROD_APPLY_FORBIDDEN`. Mechanizm nie pushuje i nie wdraża;
+   zmiany PROD pozostają wyłącznie decyzją i procedurą właściciela.
+8. Każdy wykonawca raportuje własne DEV (URL + SHA), np. przez wynik
+   `dev.reported` i `report_summary(result)`; nie dotyka DEV ani repozytoriów
+   drugiego wykonawcy. Bez `reset --hard`, `stash`, `clean`, `rebase`,
+   `checkout` na inną gałąź, `push` i bez PR.
 
 ## 9. Testy protokołu
 
@@ -306,6 +334,11 @@ python3 -m unittest discover -s tests -v
 
 Testy są w pełni offline: fałszywe API GitHub, tymczasowe repozytoria Git,
 tymczasowe pliki RC; nie zapisują zdalnych Issues i nie uruchamiają modeli.
+Testy synchronizacji (`SyncTests`) używają wyłącznie izolowanych tymczasowych
+repozytoriów Git (bez rzeczywistych checkoutów `backend/`/`frontend/`) i
+sprawdzają m.in. obu wykonawców, rozbieżne historie, zmiany lokalne, pliki
+chronione, sekrety, stashe, konflikty, aktualizację protokołu i brak zgody na
+PROD.
 Test ładowania pluginu OpenCode (bez promptu i modelu):
 
 ```bash

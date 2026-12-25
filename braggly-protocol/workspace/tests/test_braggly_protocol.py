@@ -26,6 +26,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 DISPATCH_PATH = ROOT / "scripts" / "braggly-dispatch.py"
+SYNC_PATH = ROOT / "scripts" / "braggly-sync.py"
 TRIGGER_PATH = ROOT / "scripts" / "braggly-brao-trigger.py"
 BRA_TRIGGER_PATH = ROOT / "scripts" / "braggly-bra-trigger.py"
 START_PATH = ROOT / "scripts" / "braggly-start.py"
@@ -45,6 +46,7 @@ def _load_module(name: str, path: Path):
 
 
 dispatch = _load_module("braggly_dispatch_tests", DISPATCH_PATH)
+syncmod = _load_module("braggly_sync_tests", SYNC_PATH)
 trigger = _load_module("braggly_brao_trigger_tests", TRIGGER_PATH)
 bra_trigger = _load_module("braggly_bra_trigger_tests", BRA_TRIGGER_PATH)
 startup = _load_module("braggly_start_tests", START_PATH)
@@ -108,6 +110,72 @@ def commit_file(path: Path, name: str, content: str, message: str) -> str:
     git(path, "add", name)
     git(path, "commit", "-q", "-m", message)
     return git(path, "rev-parse", "HEAD")
+
+
+def commit_files(path: Path, files: dict[str, str], message: str) -> str:
+    for name, content in files.items():
+        target = path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        git(path, "add", name)
+    git(path, "commit", "-q", "-m", message)
+    return git(path, "rev-parse", "HEAD")
+
+
+def source_commit(
+    path: Path,
+    parent: str | None,
+    files: dict[str, str],
+    message: str,
+) -> str:
+    """Utwórz commit w historii źródłowej bez dotykania drzewa roboczego."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**GIT_ENV, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        read_tree_args = ["read-tree", parent] if parent else ["read-tree", "--empty"]
+        subprocess.run(
+            ["git", "-C", str(path), *read_tree_args],
+            check=True,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        for name, content in files.items():
+            blob = subprocess.run(
+                ["git", "-C", str(path), "hash-object", "-w", "--stdin"],
+                input=content,
+                check=True,
+                env=env,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            subprocess.run(
+                [
+                    "git", "-C", str(path), "update-index", "--add", "--cacheinfo",
+                    f"100644,{blob},{name}",
+                ],
+                check=True,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+        tree = subprocess.run(
+            ["git", "-C", str(path), "write-tree"],
+            check=True,
+            env=env,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        commit_args = ["git", "-C", str(path), "commit-tree", tree]
+        if parent:
+            commit_args += ["-p", parent]
+        commit_args += ["-m", message]
+        return subprocess.run(
+            commit_args,
+            check=True,
+            env=env,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
 
 
 def make_workspace(tmpdir: str) -> Path:
@@ -335,6 +403,10 @@ class ParsingAndConfigTests(ProtocolTestCase):
         data = make_dispatch()
         parsed = dispatch.parse_dispatch_body(make_issue_body(data))
         self.assertEqual(parsed, data)
+        for value in (True, False):
+            data = make_dispatch(prod_approved=value)
+            parsed = dispatch.parse_dispatch_body(make_issue_body(data))
+            self.assertEqual(parsed["prod_approved"], value)
 
     def test_parse_dispatch_rejects_invalid_variants(self) -> None:
         good = make_dispatch()
@@ -352,6 +424,8 @@ class ParsingAndConfigTests(ProtocolTestCase):
             "NUL w scope": make_issue_body(make_dispatch(scope="abc\x00def")),
             "zły base_branch": make_issue_body(make_dispatch(base_branch="bad branch")),
             "brak acceptance": make_issue_body(make_dispatch(acceptance=None)),
+            "prod_approved tekst": make_issue_body(make_dispatch(prod_approved="true")),
+            "prod_approved liczba": make_issue_body(make_dispatch(prod_approved=1)),
         }
         for label, body in cases.items():
             with self.subTest(label=label):
@@ -398,6 +472,18 @@ class ParsingAndConfigTests(ProtocolTestCase):
         self.assertEqual(
             loaded["executors"]["brao"]["workspace"], "~/projekty-opencode/braggly"
         )
+        sync_cfg = loaded["sync"]
+        self.assertEqual(sync_cfg["schema"], "braggly-sync-config-v1")
+        self.assertEqual(
+            sync_cfg["accepted_sources"], {"backend": "prod", "frontend": "main"}
+        )
+        self.assertEqual(sync_cfg["protocol"]["branch"], "testy")
+        self.assertIn("next.config.mjs", sync_cfg["protected_paths"]["frontend"])
+        self.assertIn("src/styles/globals.css", sync_cfg["protected_paths"]["frontend"])
+        self.assertIn(".env.local", sync_cfg["protected_paths"]["frontend"])
+        self.assertIn("dev-secrets", sync_cfg["protected_workspace_paths"])
+        self.assertTrue(sync_cfg["prod"]["owner_approval_required"])
+        self.assertTrue(sync_cfg["prod"]["apply_forbidden"])
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
             bad = copy.deepcopy(CONFIG)
@@ -413,6 +499,24 @@ class ParsingAndConfigTests(ProtocolTestCase):
             path.write_text(json.dumps(bad), encoding="utf-8")
             with self.assertRaises(ProtocolError):
                 dispatch.load_config(path)
+            bad_sync_cases = {
+                "brak sync": lambda c: c.pop("sync"),
+                "zle zrodlo": lambda c: c["sync"]["accepted_sources"].__setitem__("backend", "dev"),
+                "brak globals": lambda c: c["sync"]["protected_paths"]["frontend"].remove("src/styles/globals.css"),
+                "brak dev-secrets": lambda c: c["sync"]["protected_workspace_paths"].remove("dev-secrets"),
+                "zly protocol": lambda c: c["sync"]["protocol"].__setitem__("branch", "main"),
+                "prod bez zakazu apply": lambda c: c["sync"]["prod"].__setitem__("apply_forbidden", False),
+                "zla sciezka companion": lambda c: c["sync"]["protocol"]["companion_paths"].append("../zla"),
+            }
+            for label, mutate in bad_sync_cases.items():
+                with self.subTest(label=label):
+                    bad = copy.deepcopy(CONFIG)
+                    mutate(bad)
+                    path.write_text(json.dumps(bad), encoding="utf-8")
+                    with self.assertRaises(ProtocolError):
+                        dispatch.load_config(path)
+                    with self.assertRaises(syncmod.SyncError):
+                        syncmod.validate_sync_config(bad)
 
     def test_validate_instruction_files(self) -> None:
         dispatch.validate_instruction_files(self.root, CONFIG, "brao")
@@ -431,6 +535,12 @@ class ParsingAndConfigTests(ProtocolTestCase):
         with self.assertRaises(ProtocolError):
             dispatch.validate_instruction_files(self.root, CONFIG, "brao")
         (self.root / "AGENTS.opencode.md").write_text("# bez markera\n", encoding="utf-8")
+        with self.assertRaises(ProtocolError):
+            dispatch.validate_instruction_files(self.root, CONFIG, "brao")
+        opencode_text = (ROOT / "AGENTS.opencode.md").read_text(encoding="utf-8")
+        (self.root / "AGENTS.opencode.md").write_text(
+            opencode_text.replace("braggly-sync.py", "inny-sync.py"), encoding="utf-8"
+        )
         with self.assertRaises(ProtocolError):
             dispatch.validate_instruction_files(self.root, CONFIG, "brao")
 
@@ -1639,12 +1749,755 @@ class InstallerTests(unittest.TestCase):
             )
 
 
+class SyncTests(unittest.TestCase):
+    SECRET_WORKSPACE = "TOP_SECRET_DEV_SECRETS_VALUE_123"
+    SECRET_ENV_LOCAL = "TOP_SECRET_ENV_LOCAL_VALUE_456"
+    SECRET_ENV_DEV = "TOP_SECRET_ENV_DEV_VALUE_789"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.config = copy.deepcopy(CONFIG)
+        self.secrets_file = self.root / "dev-secrets" / "backend-dev.env"
+        self.secrets_file.parent.mkdir(parents=True)
+        self.secrets_file.write_text(
+            f"API_KEY={self.SECRET_WORKSPACE}\n", encoding="utf-8"
+        )
+
+        # Backend: bazowy commit aplikacji + lokalny commit wyłącznie protokołu
+        # (katalog braggly-protocol/ oraz ścieżka towarzysząca .github/ISSUE_TEMPLATE/).
+        self.backend = self.root / "backend"
+        init_repo(self.backend, "kielak1/braggly")
+        base_backend = commit_files(
+            self.backend, {"app.txt": "base app\n"}, "backend base"
+        )
+        self.backend_base = base_backend
+        git(self.backend, "update-ref", "refs/remotes/origin/prod", base_backend)
+        (self.backend / "README.md").write_text("stash backend\n", encoding="utf-8")
+        git(
+            self.backend,
+            "stash",
+            "push",
+            "-m",
+            "pre-prod-sync-backend",
+            "--",
+            "README.md",
+        )
+        protocol_backend = commit_files(
+            self.backend,
+            {
+                "braggly-protocol/README.md": "# protocol local v1\n",
+                ".github/ISSUE_TEMPLATE/braggly-dispatch-test.md": "template v1\n",
+            },
+            "protocol local v1",
+        )
+        self.backend_protocol = protocol_backend
+        git(self.backend, "update-ref", "refs/remotes/origin/testy", protocol_backend)
+
+        # Frontend: chroniony next.config.mjs, src/styles/globals.css, .env.local,
+        # śledzone pliki .env.* (sekretne) oraz stash.
+        self.frontend = self.root / "frontend"
+        init_repo(self.frontend, "kielak1/braggly-frontend")
+        base_frontend = commit_files(
+            self.frontend,
+            {
+                "next.config.mjs": "// base config\n",
+                "src/styles/globals.css": "body { color: black; }\n",
+                ".env.development": f"DEV_KEY={self.SECRET_ENV_DEV}\n",
+                ".env.production": "PROD_PLACEHOLDER=base\n",
+                "app.txt": "frontend base\n",
+            },
+            "frontend base",
+        )
+        self.frontend_base = base_frontend
+        git(self.frontend, "update-ref", "refs/remotes/origin/main", base_frontend)
+        (self.frontend / "README.md").write_text("stash frontend\n", encoding="utf-8")
+        git(
+            self.frontend,
+            "stash",
+            "push",
+            "-m",
+            "pre-prod-sync-frontend",
+            "--",
+            "README.md",
+        )
+        (self.frontend / ".env.local").write_text(
+            f"LOCAL_KEY={self.SECRET_ENV_LOCAL}\n", encoding="utf-8"
+        )
+        self.frontend_protected = {
+            "next.config.mjs": "// base config\n// allowedDevOrigins local\n",
+            "src/styles/globals.css": "body { color: black; }\n/* local dev */\n",
+            ".env.local": f"LOCAL_KEY={self.SECRET_ENV_LOCAL}\n",
+        }
+        (self.frontend / "next.config.mjs").write_text(
+            self.frontend_protected["next.config.mjs"], encoding="utf-8"
+        )
+        (self.frontend / "src/styles/globals.css").write_text(
+            self.frontend_protected["src/styles/globals.css"], encoding="utf-8"
+        )
+        self.backend_stashes = self.stash_ids(self.backend)
+        self.frontend_stashes = self.stash_ids(self.frontend)
+        self.assertEqual(len(self.backend_stashes), 1)
+        self.assertEqual(len(self.frontend_stashes), 1)
+
+    @staticmethod
+    def stash_ids(repo: Path) -> list[str]:
+        raw = git(repo, "stash", "list", "--format=%H")
+        return [line.strip() for line in raw.splitlines() if line.strip()]
+
+    def advance_source(
+        self, repo: Path, ref: str, parent: str | None, files: dict[str, str], message: str
+    ) -> str:
+        sha = source_commit(repo, parent, files, message)
+        git(repo, "update-ref", ref, sha)
+        return sha
+
+    def head(self, repo: Path) -> str:
+        return git(repo, "rev-parse", "HEAD")
+
+    def status(self, repo: Path) -> str:
+        return git(repo, "status", "--porcelain=v1", "--untracked-files=all")
+
+    def assert_preserved(self) -> None:
+        for rel, content in self.frontend_protected.items():
+            self.assertEqual(
+                (self.frontend / rel).read_text(encoding="utf-8"), content, rel
+            )
+        self.assertEqual(self.stash_ids(self.backend), self.backend_stashes)
+        self.assertEqual(self.stash_ids(self.frontend), self.frontend_stashes)
+        self.assertEqual(
+            self.secrets_file.read_text(encoding="utf-8"),
+            f"API_KEY={self.SECRET_WORKSPACE}\n",
+        )
+
+    def assert_no_secrets(self, payload: object) -> None:
+        text = json.dumps(payload, ensure_ascii=False)
+        for secret in (
+            self.SECRET_WORKSPACE,
+            self.SECRET_ENV_LOCAL,
+            self.SECRET_ENV_DEV,
+        ):
+            self.assertNotIn(secret, text)
+
+    def codes(self, result: dict) -> set[str]:
+        return {str(item.get("code")) for item in result.get("reasons", [])}
+
+    # ------------------------------------------------------------------
+    # Obaj wykonawcy, konfiguracja, ochrona danych i raportowanie URL/SHA
+    # ------------------------------------------------------------------
+    def test_plan_for_both_executors_and_protected_state(self) -> None:
+        self.assertEqual(
+            syncmod.resolve_executor(
+                self.config, None, platform_name="Darwin", hostname="mac-studio"
+            ),
+            "bra",
+        )
+        self.assertEqual(
+            syncmod.resolve_executor(
+                self.config,
+                None,
+                platform_name="Linux",
+                hostname="lima-lai-agent",
+            ),
+            "brao",
+        )
+        with self.assertRaises(syncmod.SyncError):
+            syncmod.resolve_executor(
+                self.config, None, platform_name="Linux", hostname="inny-host"
+            )
+
+        results = {}
+        for executor in ("bra", "brao"):
+            result = syncmod.sync_workspace(
+                self.root, self.config, executor=executor, apply=False
+            )
+            results[executor] = result
+            self.assertTrue(result["ok"], result["reasons"])
+            self.assertFalse(result["blocked"])
+            self.assertEqual(result["executor"], executor)
+            self.assertEqual(result["accepted_sources"], {"backend": "prod", "frontend": "main"})
+            self.assertIn("backend: up-to-date", result["summary"])
+            self.assertIn("frontend: up-to-date", result["summary"])
+            self.assert_no_secrets(result)
+
+            backend = result["repos"]["backend"]
+            self.assertEqual(backend["relation"], "up-to-date")
+            self.assertEqual(backend["action"], "none")
+            self.assertEqual(len(backend["local_protocol_commits"]), 1)
+            self.assertEqual(
+                backend["local_protocol_commits"][0]["sha"], self.backend_protocol
+            )
+            self.assertEqual(backend["unknown_local_commits"], [])
+            self.assertTrue(backend["protocol"]["preserved"])
+            self.assertFalse(backend["protocol"]["update_available"])
+
+            frontend = result["repos"]["frontend"]
+            self.assertEqual(frontend["relation"], "up-to-date")
+            self.assertEqual(frontend["unknown_local_commits"], [])
+            self.assertEqual(
+                set(frontend["dirty"]["protected_modified"]),
+                {"next.config.mjs", "src/styles/globals.css"},
+            )
+            self.assertIn(".env.local", frontend["dirty"]["protected_untracked"])
+            self.assertEqual(frontend["dirty"]["unknown_modified"], [])
+            self.assertEqual(frontend["dirty"]["unknown_untracked"], [])
+            self.assertTrue(frontend["protected"]["preserved"])
+            self.assertEqual(frontend["stashes"]["count"], 1)
+            self.assertTrue(frontend["stashes"]["preserved"])
+            self.assertEqual(
+                set(frontend["protected"]["paths"]),
+                {"next.config.mjs", "src/styles/globals.css", ".env.local"},
+            )
+            self.assertTrue(all(item["preserved"] for item in result["workspace_protected"].values()))
+            self.assertTrue(result["workspace_protected"]["dev-secrets"]["present"])
+            self.assertTrue(result["workspace_protected"]["dev-secrets"]["preserved"])
+
+        self.assertEqual(
+            results["brao"]["dev"]["frontend_url"], "https://braggly-lai.kielak.com"
+        )
+        self.assertEqual(
+            results["brao"]["dev"]["backend_url"],
+            "https://bragglybackend-lai.kielak.com",
+        )
+        self.assertEqual(
+            results["bra"]["dev"]["frontend_url"], "https://bragglydev.kielak.com"
+        )
+        self.assertEqual(
+            results["bra"]["dev"]["backend_url"],
+            "https://bragglybackenddev.kielak.com",
+        )
+        self.assertTrue(results["bra"]["dev"]["isolated_per_executor"])
+        self.assertEqual(
+            results["brao"]["dev"]["reported"]["backend"]["local_head"],
+            self.backend_protocol,
+        )
+        self.assertEqual(
+            results["brao"]["dev"]["reported"]["frontend"]["source_head"],
+            self.frontend_base,
+        )
+        self.assert_preserved()
+        self.assertEqual(self.head(self.backend), self.backend_protocol)
+        self.assertEqual(self.head(self.frontend), self.frontend_base)
+
+        health = {}
+        for executor in ("bra", "brao"):
+            result = syncmod.sync_workspace(
+                self.root,
+                self.config,
+                executor=executor,
+                check_dev=True,
+                dev_status=lambda url, timeout: 403 if "backend" in url else 200,
+            )
+            health[executor] = result
+            self.assertTrue(result["dev"]["health"]["frontend"]["ok"])
+            self.assertTrue(result["dev"]["health"]["backend"]["ok"])
+            self.assertEqual(result["dev"]["health"]["frontend"]["status"], 200)
+            self.assertEqual(result["dev"]["health"]["backend"]["status"], 403)
+        self.assertIn(
+            "https://braggly-lai.kielak.com", health["brao"]["dev"]["frontend_url"]
+        )
+
+    # ------------------------------------------------------------------
+    # Apply: merge zachowujący protokół + fast-forward z ochroną DEV
+    # ------------------------------------------------------------------
+    def test_apply_merge_and_fast_forward_preserves_everything(self) -> None:
+        source_backend = self.advance_source(
+            self.backend,
+            "refs/remotes/origin/prod",
+            self.backend_base,
+            {"app.txt": "backend v2\n", "new-backend.txt": "new app file\n"},
+            "backend v2",
+        )
+        source_frontend = self.advance_source(
+            self.frontend,
+            "refs/remotes/origin/main",
+            self.frontend_base,
+            {"app.txt": "frontend v2\n", "new-frontend.txt": "new ui file\n"},
+            "frontend v2",
+        )
+
+        plan = syncmod.sync_workspace(self.root, self.config, executor="brao")
+        self.assertFalse(plan["blocked"], plan["reasons"])
+        self.assertEqual(plan["repos"]["backend"]["relation"], "protocol-only-merge")
+        self.assertEqual(plan["repos"]["backend"]["action"], "merge")
+        self.assertEqual(plan["repos"]["frontend"]["relation"], "fast-forward")
+        self.assertEqual(plan["repos"]["frontend"]["action"], "fast-forward")
+        self.assertFalse((self.backend / "new-backend.txt").exists())
+        self.assertFalse((self.frontend / "new-frontend.txt").exists())
+        self.assertEqual(self.head(self.backend), self.backend_protocol)
+        self.assertEqual(self.head(self.frontend), self.frontend_base)
+
+        applied = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(applied["ok"], applied["reasons"])
+        self.assertFalse(applied["blocked"])
+        self.assertTrue(applied["repos"]["backend"]["applied"])
+        self.assertTrue(applied["repos"]["backend"]["changed"])
+        self.assertNotEqual(self.head(self.backend), self.backend_protocol)
+        self.assertEqual((self.backend / "app.txt").read_text(encoding="utf-8"), "backend v2\n")
+        self.assertEqual((self.backend / "new-backend.txt").read_text(encoding="utf-8"), "new app file\n")
+        self.assertEqual(
+            (self.backend / "braggly-protocol" / "README.md").read_text(encoding="utf-8"),
+            "# protocol local v1\n",
+        )
+        self.assertEqual(
+            (self.backend / ".github" / "ISSUE_TEMPLATE" / "braggly-dispatch-test.md").read_text(
+                encoding="utf-8"
+            ),
+            "template v1\n",
+        )
+        git(self.backend, "merge-base", "--is-ancestor", self.backend_protocol, "HEAD")
+        git(self.backend, "merge-base", "--is-ancestor", source_backend, "HEAD")
+        self.assertEqual(self.status(self.backend), "")
+
+        self.assertTrue(applied["repos"]["frontend"]["applied"])
+        self.assertTrue(applied["repos"]["frontend"]["changed"])
+        self.assertEqual(self.head(self.frontend), source_frontend)
+        self.assertEqual((self.frontend / "app.txt").read_text(encoding="utf-8"), "frontend v2\n")
+        self.assertEqual((self.frontend / "new-frontend.txt").read_text(encoding="utf-8"), "new ui file\n")
+        self.assertEqual(git(self.frontend, "diff", "--cached", "--name-only"), "")
+        self.assert_preserved()
+        self.assert_no_secrets(applied)
+        self.assertTrue(applied["repos"]["backend"]["protocol"]["preserved"])
+        self.assertTrue(applied["repos"]["frontend"]["protected"]["preserved"])
+        self.assertTrue(applied["repos"]["frontend"]["stashes"]["preserved"])
+        self.assertEqual(
+            applied["dev"]["reported"]["backend"]["local_head"],
+            self.head(self.backend),
+        )
+        self.assertEqual(
+            applied["dev"]["reported"]["frontend"]["source_head"], source_frontend
+        )
+
+        summary = syncmod.report_summary(applied)
+        self.assertIn("executor=brao", summary)
+        self.assertIn("frontend=https://braggly-lai.kielak.com", summary)
+        self.assertNotIn(self.SECRET_ENV_LOCAL, summary)
+        self.assertIn(source_frontend, summary)
+        self.assertIn(self.head(self.backend), summary)
+
+        # Ponowny plan po synchronizacji: brak fałszywego unknown_local_commits
+        # dla commita merge utworzonego przez mechanizm.
+        replan = syncmod.sync_workspace(self.root, self.config, executor="brao")
+        self.assertFalse(replan["blocked"], replan["reasons"])
+        self.assertEqual(replan["repos"]["backend"]["relation"], "up-to-date")
+        self.assertEqual(replan["repos"]["frontend"]["relation"], "up-to-date")
+        self.assertEqual(replan["repos"]["backend"]["unknown_local_commits"], [])
+        self.assertEqual(replan["repos"]["frontend"]["unknown_local_commits"], [])
+        self.assert_no_secrets(replan)
+
+        # Kolejny wykonawca (bra) na tej samej kopii też widzi up-to-date i własne DEV.
+        plan_bra = syncmod.sync_workspace(self.root, self.config, executor="bra")
+        self.assertFalse(plan_bra["blocked"], plan_bra["reasons"])
+        self.assertEqual(plan_bra["dev"]["frontend_url"], "https://bragglydev.kielak.com")
+
+    # ------------------------------------------------------------------
+    # Blokady: lokalne zmiany, pliki nieśledzone, staged, mieszane commity
+    # ------------------------------------------------------------------
+    def test_block_unknown_local_changes_and_untracked_files(self) -> None:
+        (self.frontend / "README.md").write_text("lokalny nieznany kod\n", encoding="utf-8")
+        (self.frontend / "notes.txt").write_text("nieznany plik\n", encoding="utf-8")
+        before = (
+            self.head(self.frontend),
+            self.status(self.frontend),
+            (self.frontend / "README.md").read_text(encoding="utf-8"),
+        )
+        result = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(result["blocked"])
+        self.assertFalse(result["ok"])
+        self.assertTrue({"unknown_local_changes", "unknown_local_files"} <= self.codes(result))
+        self.assertFalse(result["repos"]["frontend"]["applied"])
+        self.assertEqual(
+            before,
+            (
+                self.head(self.frontend),
+                self.status(self.frontend),
+                (self.frontend / "README.md").read_text(encoding="utf-8"),
+            ),
+        )
+        self.assertTrue((self.frontend / "notes.txt").exists())
+        self.assert_preserved()
+
+    def test_block_staged_changes(self) -> None:
+        (self.frontend / "README.md").write_text("staged lokalnie\n", encoding="utf-8")
+        git(self.frontend, "add", "README.md")
+        staged_before = (self.head(self.frontend), self.status(self.frontend))
+        result = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(result["blocked"])
+        self.assertIn("staged_changes", self.codes(result))
+        self.assertEqual(staged_before, (self.head(self.frontend), self.status(self.frontend)))
+        self.assert_preserved()
+
+    def test_block_modified_tracked_secret(self) -> None:
+        (self.frontend / ".env.development").write_text(
+            f"DEV_KEY={self.SECRET_ENV_DEV}\nLOCAL_OVERRIDE=1\n", encoding="utf-8"
+        )
+        before = (self.head(self.frontend), self.status(self.frontend))
+        result = syncmod.sync_workspace(
+            self.root, self.config, executor="bra", apply=True
+        )
+        self.assertTrue(result["blocked"])
+        self.assertIn("secret_local_changes", self.codes(result))
+        self.assertFalse(result["ok"])
+        self.assertEqual(before, (self.head(self.frontend), self.status(self.frontend)))
+        self.assert_no_secrets(result)
+        self.assert_preserved()
+
+    def test_block_unknown_local_and_mixed_commits(self) -> None:
+        local_commit = commit_file(
+            self.frontend, "local-app.txt", "local app\n", "local unknown app"
+        )
+        source_sha = self.advance_source(
+            self.frontend,
+            "refs/remotes/origin/main",
+            self.frontend_base,
+            {"app.txt": "source v2\n"},
+            "source v2",
+        )
+        before = (self.head(self.frontend), self.status(self.frontend))
+        result = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(result["blocked"])
+        self.assertIn("unknown_local_commits", self.codes(result))
+        frontend = result["repos"]["frontend"]
+        self.assertEqual(frontend["relation"], "diverged-unknown-local")
+        self.assertEqual(frontend["action"], "blocked")
+        self.assertEqual(frontend["unknown_local_commits"][0]["sha"], local_commit)
+        self.assertNotEqual(source_sha, self.head(self.frontend))
+        self.assertEqual(before, (self.head(self.frontend), self.status(self.frontend)))
+        self.assertTrue((self.frontend / "local-app.txt").exists())
+        self.assertEqual(
+            (self.frontend / "local-app.txt").read_text(encoding="utf-8"), "local app\n"
+        )
+        self.assert_preserved()
+
+    def test_block_mixed_backend_commit(self) -> None:
+        mixed = commit_files(
+            self.backend,
+            {
+                "braggly-protocol/extra.md": "protocol extra\n",
+                "backend-local-app.txt": "local app code\n",
+            },
+            "mixed protocol and app",
+        )
+        result = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(result["blocked"])
+        self.assertTrue(
+            {"unknown_local_commits", "mixed_local_commit"} <= self.codes(result)
+        )
+        self.assertEqual(self.head(self.backend), mixed)
+        self.assert_preserved()
+
+    # ------------------------------------------------------------------
+    # Rozbieżne historie, konflikty, zmiany źródła w plikach chronionych
+    # ------------------------------------------------------------------
+    def test_block_no_merge_base_and_no_mutation(self) -> None:
+        orphan = source_commit(
+            self.backend, None, {"app.txt": "orphan app\n"}, "orphan source"
+        )
+        git(self.backend, "update-ref", "refs/remotes/origin/prod", orphan)
+        before = (self.head(self.backend), self.status(self.backend))
+        result = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(result["blocked"])
+        self.assertIn("no_merge_base", self.codes(result))
+        backend = result["repos"]["backend"]
+        self.assertEqual(backend["relation"], "no-merge-base")
+        self.assertFalse(backend["applied"])
+        self.assertEqual(before, (self.head(self.backend), self.status(self.backend)))
+        self.assertEqual(
+            (self.backend / "braggly-protocol" / "README.md").read_text(encoding="utf-8"),
+            "# protocol local v1\n",
+        )
+        self.assert_preserved()
+
+    def test_block_merge_conflict_without_mutation(self) -> None:
+        source_sha = self.advance_source(
+            self.backend,
+            "refs/remotes/origin/prod",
+            self.backend_base,
+            {"braggly-protocol/README.md": "# protocol source v2\n"},
+            "source changes protocol conflicting with local protocol",
+        )
+        before = (self.head(self.backend), self.status(self.backend))
+        result = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(result["blocked"])
+        codes = self.codes(result)
+        self.assertIn("source_mixes_protocol", codes)
+        self.assertIn("merge_conflict", codes)
+        backend = result["repos"]["backend"]
+        self.assertIn("braggly-protocol/README.md", backend["conflicts"])
+        self.assertFalse(backend["applied"])
+        self.assertEqual(before, (self.head(self.backend), self.status(self.backend)))
+        self.assertEqual(
+            (self.backend / "braggly-protocol" / "README.md").read_text(encoding="utf-8"),
+            "# protocol local v1\n",
+        )
+        self.assertNotEqual(self.head(self.backend), source_sha)
+        self.assert_preserved()
+
+        # Dodatkowo bezpośredni test detekcji konfliktu na izolowanym repo.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            init_repo(repo, "kielak1/braggly")
+            base = self.head(repo)
+            left = source_commit(repo, base, {"conflict.txt": "lewa\n"}, "left")
+            right = source_commit(repo, base, {"conflict.txt": "prawa\n"}, "right")
+            self.assertEqual(self.head(repo), base)
+            detected = syncmod._detect_merge_conflicts(repo, left, right)
+            self.assertTrue(detected["checked"])
+            self.assertEqual(detected["conflicts"], ["conflict.txt"])
+            self.assertEqual(self.head(repo), base)
+            self.assertFalse((repo / "conflict.txt").exists())
+
+    def test_block_source_changing_protected_path_or_secrets(self) -> None:
+        self.advance_source(
+            self.frontend,
+            "refs/remotes/origin/main",
+            self.frontend_base,
+            {"src/styles/globals.css": "body { color: red; }\n"},
+            "source wants to overwrite protected globals.css",
+        )
+        before = (self.head(self.frontend), self.status(self.frontend))
+        result = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(result["blocked"])
+        self.assertIn("protected_source_change", self.codes(result))
+        self.assertEqual(before, (self.head(self.frontend), self.status(self.frontend)))
+        self.assertEqual(
+            (self.frontend / "src/styles/globals.css").read_text(encoding="utf-8"),
+            self.frontend_protected["src/styles/globals.css"],
+        )
+        self.assert_preserved()
+
+    def test_block_source_changing_tracked_secret(self) -> None:
+        self.advance_source(
+            self.frontend,
+            "refs/remotes/origin/main",
+            self.frontend_base,
+            {".env.development": "DEV_KEY=source-overwrite\n"},
+            "source wants to overwrite tracked env",
+        )
+        result = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(result["blocked"])
+        self.assertIn("source_changes_secrets", self.codes(result))
+        self.assert_no_secrets(result)
+        self.assert_preserved()
+
+    # ------------------------------------------------------------------
+    # Aktualizacja protokołu i rozdzielenie od kodu aplikacji
+    # ------------------------------------------------------------------
+    def test_protocol_update_hint_and_source_protocol_block(self) -> None:
+        new_protocol = source_commit(
+            self.backend,
+            self.backend_protocol,
+            {"braggly-protocol/README.md": "# protocol remote v2\n"},
+            "protocol remote update",
+        )
+        git(self.backend, "update-ref", "refs/remotes/origin/testy", new_protocol)
+        source_app = self.advance_source(
+            self.backend,
+            "refs/remotes/origin/prod",
+            self.backend_base,
+            {"app.txt": "backend v2\n"},
+            "backend app v2",
+        )
+        result = syncmod.sync_workspace(self.root, self.config, executor="brao")
+        self.assertFalse(result["blocked"], result["reasons"])
+        backend = result["repos"]["backend"]
+        self.assertTrue(backend["protocol"]["update_available"])
+        self.assertIn(
+            "braggly-protocol-install.py", backend["protocol"]["update_hint"]
+        )
+        self.assertEqual(backend["action"], "merge")
+
+        applied = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(applied["ok"], applied["reasons"])
+        self.assertEqual(
+            (self.backend / "braggly-protocol" / "README.md").read_text(encoding="utf-8"),
+            "# protocol local v1\n",
+        )
+        self.assertEqual(
+            (self.backend / "app.txt").read_text(encoding="utf-8"), "backend v2\n"
+        )
+        self.assertTrue(applied["repos"]["backend"]["protocol"]["preserved"])
+        self.assertTrue(applied["repos"]["backend"]["protocol"]["update_available"])
+        git(self.backend, "merge-base", "--is-ancestor", source_app, "HEAD")
+
+    def test_source_modifying_companion_protocol_path_is_blocked(self) -> None:
+        source_sha = self.advance_source(
+            self.backend,
+            "refs/remotes/origin/prod",
+            self.backend_base,
+            {".github/ISSUE_TEMPLATE/braggly-dispatch-test.md": "source template change\n"},
+            "source mixes template path",
+        )
+        before = (self.head(self.backend), self.status(self.backend))
+        result = syncmod.sync_workspace(
+            self.root, self.config, executor="brao", apply=True
+        )
+        self.assertTrue(result["blocked"])
+        self.assertIn("source_mixes_protocol", self.codes(result))
+        self.assertFalse(result["repos"]["backend"]["applied"])
+        self.assertEqual(before, (self.head(self.backend), self.status(self.backend)))
+        self.assertEqual(
+            (self.backend / ".github" / "ISSUE_TEMPLATE" / "braggly-dispatch-test.md").read_text(
+                encoding="utf-8"
+            ),
+            "template v1\n",
+        )
+        self.assertNotEqual(self.head(self.backend), source_sha)
+        self.assert_preserved()
+
+    # ------------------------------------------------------------------
+    # PROD: osobna zgoda właściciela, brak apply
+    # ------------------------------------------------------------------
+    def test_prod_requires_separate_owner_consent_and_never_applies(self) -> None:
+        before_heads = (self.head(self.backend), self.head(self.frontend))
+        no_consent = syncmod.sync_workspace(
+            self.root,
+            self.config,
+            executor="brao",
+            mode="prod",
+            apply=True,
+            dispatch_prod_approved=True,
+        )
+        self.assertTrue(no_consent["blocked"])
+        self.assertIn("PROD_CONSENT_REQUIRED", self.codes(no_consent))
+        self.assertFalse(no_consent["prod"]["owner_consent_present"])
+        self.assertFalse(no_consent["prod"]["applied"])
+        self.assertEqual(before_heads, (self.head(self.backend), self.head(self.frontend)))
+
+        invalid = syncmod.sync_workspace(
+            self.root,
+            self.config,
+            executor="brao",
+            mode="prod",
+            owner_consent_prod="nie-bra",
+        )
+        self.assertTrue(invalid["blocked"])
+        self.assertIn("PROD_CONSENT_REQUIRED", self.codes(invalid))
+
+        consent_plan = syncmod.sync_workspace(
+            self.root,
+            self.config,
+            executor="brao",
+            mode="prod",
+            owner_consent_prod="BRA-TEST-PROD",
+            apply=False,
+        )
+        self.assertFalse(consent_plan["blocked"], consent_plan["reasons"])
+        self.assertTrue(consent_plan["prod"]["owner_consent_present"])
+        self.assertTrue(consent_plan["prod"]["prod_ready"])
+        self.assertFalse(consent_plan["prod"]["applied"])
+        self.assertIn("prod: plan-only", consent_plan["summary"])
+        self.assertEqual(before_heads, (self.head(self.backend), self.head(self.frontend)))
+
+        consent_apply = syncmod.sync_workspace(
+            self.root,
+            self.config,
+            executor="brao",
+            mode="prod",
+            owner_consent_prod="BRA-TEST-PROD",
+            apply=True,
+        )
+        self.assertTrue(consent_apply["blocked"])
+        self.assertIn("PROD_APPLY_FORBIDDEN", self.codes(consent_apply))
+        self.assertFalse(consent_apply["prod"]["prod_ready"])
+        self.assertFalse(consent_apply["prod"]["applied"])
+        self.assertEqual(before_heads, (self.head(self.backend), self.head(self.frontend)))
+        self.assert_preserved()
+
+    # ------------------------------------------------------------------
+    # CLI i kody wyjścia
+    # ------------------------------------------------------------------
+    def test_cli_exit_codes_and_offline_no_mutation(self) -> None:
+        config_dir = self.root / "config"
+        config_dir.mkdir()
+        config_path = config_dir / "braggly-protocol.json"
+        config_path.write_text(json.dumps(self.config), encoding="utf-8")
+
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = syncmod.main(
+                [
+                    "--root", str(self.root),
+                    "--config", str(config_path),
+                    "--executor", "brao",
+                ]
+            )
+        self.assertEqual(code, 0, err.getvalue())
+        payload = json.loads(out.getvalue())
+        self.assertFalse(payload["blocked"])
+        self.assert_no_secrets(payload)
+
+        (self.frontend / "README.md").write_text("lokalna zmiana\n", encoding="utf-8")
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = syncmod.main(
+                [
+                    "--root", str(self.root),
+                    "--config", str(config_path),
+                    "--executor", "brao",
+                    "--apply",
+                ]
+            )
+        self.assertEqual(code, 2)
+        payload = json.loads(out.getvalue())
+        self.assertTrue(payload["blocked"])
+        self.assertIn("unknown_local_changes", self.codes(payload))
+
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = syncmod.main(
+                [
+                    "--root", str(self.root),
+                    "--config", str(self.root / "brak-config.json"),
+                    "--executor", "brao",
+                ]
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR:", err.getvalue())
+
+    def test_branch_guards_per_executor(self) -> None:
+        git(self.frontend, "checkout", "-q", "-b", "inna-galaz")
+        result = syncmod.sync_workspace(self.root, self.config, executor="brao")
+        self.assertTrue(result["blocked"])
+        self.assertIn("wrong_local_branch", self.codes(result))
+        git(self.frontend, "checkout", "-q", "lai/development")
+
+        git(self.frontend, "checkout", "-q", "-b", "main")
+        result = syncmod.sync_workspace(self.root, self.config, executor="bra")
+        self.assertTrue(result["blocked"])
+        self.assertIn("forbidden_local_branch", self.codes(result))
+
+
 PROTOCOL_INSTALLER = ROOT / "scripts" / "braggly-protocol-install.py"
 PROTOCOL_SOURCE_FILES = (
     "AGENTS.md",
     "AGENTS.opencode.md",
     "config/braggly-protocol.json",
     "scripts/braggly-dispatch.py",
+    "scripts/braggly-sync.py",
     "scripts/braggly-start.py",
     "scripts/braggly-bra-trigger.py",
     "scripts/braggly-brao-trigger.py",
@@ -1709,6 +2562,7 @@ class ProtocolInstallerTests(unittest.TestCase):
                 self.assertTrue((root / rel).is_file(), rel)
                 self.assertEqual((root / rel).read_bytes(), (ROOT / rel).read_bytes())
             self.assertTrue(os.access(root / "scripts" / "braggly-dispatch.py", os.X_OK))
+            self.assertTrue(os.access(root / "scripts" / "braggly-sync.py", os.X_OK))
             self.assertTrue(os.access(root / "scripts" / "braggly-bra-trigger.py", os.X_OK))
             self.assertTrue(os.access(root / "scripts" / "braggly-install-bra.sh", os.X_OK))
             for rel, content in protected.items():

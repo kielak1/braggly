@@ -50,5 +50,39 @@
       "repo": "kielak1/braggly-frontend",
       "path": "frontend"
     }
+  },
+  "sync": {
+    "schema": "braggly-sync-config-v1",
+    "accepted_sources": {
+      "backend": "prod",
+      "frontend": "main"
+    },
+    "protocol": {
+      "repo_key": "backend",
+      "repo": "kielak1/braggly",
+      "branch": "testy",
+      "path": "braggly-protocol",
+      "companion_paths": [".github/ISSUE_TEMPLATE"]
+    },
+    "protected_paths": {
+      "backend": [],
+      "frontend": [
+        "next.config.mjs",
+        "src/styles/globals.css",
+        ".env.local"
+      ]
+    },
+    "protected_workspace_paths": ["dev-secrets"],
+    "secret_patterns": [".env", ".env.*", "dev-secrets", "*.pem", "*.key"],
+    "prod": {
+      "owner_approval_required": true,
+      "dispatch_field": "prod_approved",
+      "apply_forbidden": true
+    },
+    "reporting": {
+      "include_dev_urls": true,
+      "include_repo_shas": true,
+      "isolated_dev_per_executor": true
+    }
   }
 }

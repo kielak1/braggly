@@ -27,6 +27,7 @@ import argparse
 import contextlib
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import platform as platform_module
@@ -240,7 +241,25 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> dict[str, Any]:
             or ".." in Path(repo_path).parts
         ):
             raise ProtocolError(f"Pole path repozytorium {repo_key!r} musi być bezpieczną ścieżką względną.")
+    _validate_sync_config(data)
     return data
+
+
+def _validate_sync_config(config: dict[str, Any]) -> None:
+    """Waliduj sekcję sync wspólnie z mechanizmem scripts/braggly-sync.py."""
+    sync_path = Path(__file__).resolve().parent / "braggly-sync.py"
+    spec = importlib.util.spec_from_file_location("braggly_sync_dispatch_validation", sync_path)
+    if spec is None or spec.loader is None:
+        raise ProtocolError(f"Nie można załadować walidatora synchronizacji: {sync_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+        module.validate_sync_config(config)
+    except ProtocolError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - mapuj błąd walidatora na ProtocolError
+        raise ProtocolError(f"Nieprawidłowa konfiguracja synchronizacji: {exc}") from exc
 
 
 def _workspace_root(root: Path | str | None = None) -> Path:
@@ -324,6 +343,7 @@ def validate_instruction_files(root: Path, config: dict[str, Any], executor: str
         OPENCODE_SECTION,
         "brao",
         "braggly-dispatch.py",
+        "braggly-sync.py",
         "braggly-start.py",
         "braggly-brao-trigger.py",
         "kielak1/braggly",
@@ -339,6 +359,7 @@ def validate_instruction_files(root: Path, config: dict[str, Any], executor: str
     required_codex = (
         CODEX_INSTRUCTION_MARKER,
         "braggly-dispatch.py",
+        "braggly-sync.py",
         "braggly-bra-trigger.py",
         "kielak1/braggly",
         "~/projekty/braggly",
@@ -411,6 +432,8 @@ def parse_dispatch_body(body: Any, *, allowed_executors: set[str] | None = None)
     if "base_branch" in data and data["base_branch"] is not None:
         if not _valid_branch_name(data["base_branch"]):
             errors.append("Pole 'base_branch', jeśli podane, musi być poprawną nazwą gałęzi.")
+    if "prod_approved" in data and not isinstance(data["prod_approved"], bool):
+        errors.append("Pole 'prod_approved', jeśli podane, musi być booleanem (osobna zgoda na PROD).")
     if errors:
         raise ProtocolError("; ".join(errors))
     return data
@@ -2211,7 +2234,8 @@ def render_handoff_prompt(handoff: dict[str, Any]) -> str:
         "schema", "project", "issue", "issue_title", "issue_url", "dispatch_id",
         "dispatch_digest", "claim_id", "executor", "alias", "executor_kind",
         "host", "state", "status", "repos", "base_branch", "scope", "acceptance",
-        "permissions", "dev", "github_repo", "reports_dir", "claim_comment_url",
+        "permissions", "prod_approved", "dev", "github_repo",
+        "reports_dir", "claim_comment_url",
     )
     task = {key: handoff.get(key) for key in public_fields if key in handoff}
     if isinstance(handoff.get("repo_state"), dict):

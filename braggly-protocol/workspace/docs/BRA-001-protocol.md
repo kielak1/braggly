@@ -24,6 +24,11 @@ operacyjne (codzienna praca, instalacja, raportowanie) znajdują się w
    wyłącznie własne DEV.
 5. Nie tworzymy nowych repozytoriów, gałęzi, PR, VM ani środowisk. Nie
    modyfikujemy `local-ai-platform`, centralnego mechanizmu LAI ani PROD.
+   Zaakceptowane źródła kodu aplikacji to backend `origin/prod` i frontend
+   `origin/main`; protokół jest wersjonowany i publikowany oddzielnie w
+   `braggly-protocol/` na gałęzi `testy`. Mechanizm synchronizacji
+   (`scripts/braggly-sync.py`) działa wyłącznie lokalnie (plan/apply), nie
+   pushuje i nie wdraża; zmiana PROD wymaga osobnej zgody właściciela.
 6. Wartości sekretów (`.env*`, `dev-secrets/*`, klucze API, tokeny, hasła) nigdy
    nie trafiają do Issue, raportów, commitów, logów, promptów ani odpowiedzi.
 
@@ -43,9 +48,13 @@ Workspace Braggly nie jest repozytorium Git; `backend/` i `frontend/` są osobny
 repozytoriami. Konfiguracja protokołu: `config/braggly-protocol.json`.
 
 W `frontend/` występują lokalne pliki DEV: modyfikacja `next.config.mjs`
-(`allowedDevOrigins`) oraz nieśledzony `.env.local`. Są chronione: nie wolno ich
-commitować, nadpisywać, usuwać przez `git clean` ani resetować przez
-`git reset --hard`.
+(`allowedDevOrigins`) oraz nieśledzony `.env.local`; chroniony jest również
+śledzony `src/styles/globals.css` (wcześniej przepisywany przez watcher CSS).
+W katalogu workspace chroniony jest `dev-secrets/`, a w obu repozytoriach
+istniejące stashe Git (`pre-prod-sync-backend`, `pre-prod-sync-frontend`).
+Wszystkie te elementy są weryfikowane przed i po synchronizacji (bez
+wypisywania zawartości sekretów). Nie wolno ich commitować, nadpisywać, usuwać
+przez `git clean`, stashować ani resetować przez `git reset --hard`.
 
 ## 3. Kontrakt Issue (dyspozycja)
 
@@ -80,6 +89,7 @@ Wymagane pola (walidacja w `parse_dispatch_body`):
 | `acceptance` | niepusty tekst kryteriów odbioru |
 | `permissions` | niepusty tekst dozwolonych operacji |
 | `base_branch` | opcjonalnie poprawna nazwa gałęzi; dla `brao` musi równać się `lai/development`, dla `bra` może wskazać gałąź lub zostać pominięta |
+| `prod_approved` | opcjonalnie boolean (osobna zgoda właściciela na PROD); samo `true` nie uruchamia zmian PROD i nie zastępuje `--owner-consent-prod` w mechanizmie synchronizacji |
 
 Zasady walidacji:
 
@@ -146,6 +156,72 @@ Plik: `scripts/braggly-dispatch.py` (wywoływany z katalogu workspace lub przez
 
 Kody wyjścia CLI: `0` — sukces, `1` — błąd protokołu/walidacji, `2` — konflikt
 wymagający decyzji właściciela.
+
+### 5a. Mechanizm synchronizacji przed zadaniem aplikacyjnym
+
+Plik: `scripts/braggly-sync.py` (konfiguracja w sekcji `sync` pliku
+`config/braggly-protocol.json`, walidowanej także przez `load_config` CLI).
+Mechanizm obsługuje obu wykonawców (`--executor bra` / `--executor brao`;
+domyślnie wykrywa platformę/host z konfiguracji) i działa wyłącznie lokalnie.
+
+| Komenda / opcja | Działanie |
+|---|---|
+| `python3 scripts/braggly-sync.py --executor brao` | plan odczytowy obu repozytoriów (domyślnie bez mutacji, `--repo all`) |
+| `... --repo backend` / `--repo frontend` | plan lub apply wybranego repozytorium |
+| `... --fetch` | opcjonalny odczytowy `git fetch --no-tags origin <gałąź źródłowa>` przed planem |
+| `... --apply` | wykonuje lokalny plan tylko gdy nie jest zablokowany (fast-forward albo merge zachowujący commity protokołu); bez push/deploy |
+| `... --mode prod [--owner-consent-prod BRA-...]` | plan dla PROD; bez osobnej zgody blokada `PROD_CONSENT_REQUIRED`; `--apply` zawsze blokowany `PROD_APPLY_FORBIDDEN` |
+| `... --dispatch-prod-approved` | tylko informacja, że dyspozycja ma `prod_approved=true` (nie zastępuje zgody na PROD) |
+| `... --check-dev` | opcjonalny odczytowy health-check własnych adresów DEV (frontend 200, backend 403) |
+
+Źródła i rozdzielenie protokołu:
+
+- backend: źródło `origin/prod`; frontend: źródło `origin/main`
+  (`sync.accepted_sources`);
+- protokół (`braggly-protocol/` + towarzyszące `.github/ISSUE_TEMPLATE/`) jest
+  klasyfikowany osobno na podstawie plików commitów; lokalne commity wyłącznie
+  protokołu są zachowywane, a źródło modyfikujące ścieżki protokołu blokuje
+  synchronizację (`source_mixes_protocol`);
+- aktualizacja protokołu odbywa się wyłącznie przez
+  `scripts/braggly-protocol-install.py` z gałęzi `testy`; wynik planu podaje
+  `protocol.update_available` i podpowiedź instalatora, ale synchronizacja
+  aplikacji nigdy nie podmienia plików protokołu.
+
+Blokady bez utraty danych (kod wyjścia `2`, brak mutacji):
+
+- rozbieżne historie bez wspólnego przodka (`no_merge_base`);
+- lokalne commity poza ścieżkami protokołu (`unknown_local_commits`) oraz
+  commity mieszające protokół i kod (`mixed_local_commit`);
+- nieznane lokalne zmiany śledzone lub pliki nieśledzone
+  (`unknown_local_changes`, `unknown_local_files`), zmiany staged
+  (`staged_changes`), modyfikacje plików sekretów (`secret_local_changes`);
+- zmiany źródła w chronionych ścieżkach (`protected_source_change`: m.in.
+  `frontend/next.config.mjs`, `frontend/src/styles/globals.css`,
+  `frontend/.env.local`) lub w plikach sekretów (`source_changes_secrets`);
+- konflikty scalenia wykrywane bez mutacji drzewa roboczego
+  (`git merge-tree --write-tree`; `merge_conflict`);
+- operacja Git w toku, zła gałąź lokalna, brak lub niezgodność `origin`,
+  brak ref źródłowej, zmiana plików chronionych, `dev-secrets/` lub stashy
+  przed/po operacji.
+
+Dozwolone lokalne zmiany w plikach chronionych (`next.config.mjs`,
+`src/styles/globals.css`, `.env.local`) oraz nieśledzone pliki sekretów są
+zachowywane i weryfikowane hashem przed/po; stash lista jest porównywana
+(`stash list --format=%H`). Mechanizm nie używa `reset --hard`, `stash`,
+`clean`, `rebase`, `checkout` na inną gałąź ani `push`.
+
+Raportowanie i niezależność wykonawców:
+
+- wynik JSON zawiera `dev.frontend_url`, `dev.backend_url`,
+  `dev.isolated_per_executor=true`, `dev.reported` (lokalna gałąź, lokalny SHA,
+  ref i SHA źródła dla każdego repozytorium), a opcjonalnie `dev.health`;
+  pomocnicza funkcja `report_summary(result)` buduje zwięzłe podsumowanie
+  URL/SHA do umieszczenia w raporcie Issue;
+- każdy wykonawca uruchamia plan/apply samodzielnie na swoim hoście i raportuje
+  wyłącznie własne DEV; DEV `bra` (`bragglydev`/`bragglybackenddev`) i DEV
+  `brao` (`braggly-lai`/`bragglybackend-lai`) są rozdzielone w konfiguracji;
+- PROD jest tylko planowany i wymaga osobnej zgody właściciela; mechanizm nie
+  wykonuje wdrożeń Railway/Vercel ani zmian gałęzi `prod`/`main`.
 
 ## 6. Pobieranie dyspozycji: OpenCode (`brao`) i Codex (`bra`)
 
@@ -300,7 +376,7 @@ raportu w komentarzach i kończy operację bez duplikatu. Zmiana stanu
 W raporcie nie ujawnia się zawartości plików sekretów — tabela repozytoriów
 wymienia wyłącznie nazwy plików zmienionych/nieśledzonych.
 
-## 9. Aktualizacja DEV i synchronizacja po akceptacji
+## 9. Aktualizacja DEV i synchronizacja zaakceptowanego kodu
 
 - Po zmianie kodu wykonawca samodzielnie aktualizuje wyłącznie własne DEV i
   weryfikuje efekt (health-check HTTP, testy/lint/build, logi bez sekretów).
@@ -312,13 +388,18 @@ wymienia wyłącznie nazwy plików zmienionych/nieśledzonych.
 - DEV `bra`: lokalna procedura na Macu; nie modyfikować usług VM ani PROD.
 - Raport nie jest odbiorem. Issue zamyka wyłącznie właściciel po akceptacji.
 - Do zamknięcia Issue nie synchronizujemy kodu z innymi środowiskami.
-- Po zaakceptowanym wdrożeniu i ogłoszeniu przez właściciela zakończenia
-  synchronizacji wolno bezpiecznie zaktualizować lokalną gałąź wyłącznie przez
-  `git fetch` + `git merge --ff-only`, tylko przy czystym drzewie (poza
-  chronionymi plikami DEV) i tylko gdy nie wymaga to nowej gałęzi. W razie
-  rozbieżności, brudnego drzewa lub konfliktu — stop i blokada; bez
-  `reset --hard`, `stash`, `clean`, `rebase`, `checkout` na inną gałąź, `push`
-  i bez PR.
+- Przed zadaniem aplikacyjnym wykonawca uruchamia najpierw plan odczytowy
+  `scripts/braggly-sync.py` (źródła: backend `origin/prod`, frontend
+  `origin/main`), a lokalny `--apply` tylko jeśli plan nie jest zablokowany i
+  dyspozycja na to pozwala. Alternatywne bezpieczne
+  `git fetch` + `git merge --ff-only` jest dopuszczalne wyłącznie przy czystym
+  drzewie poza chronionymi plikami DEV i gdy nie wymaga nowej gałęzi. W razie
+  rozbieżności, nieznanego lokalnego kodu, brudnego drzewa lub konfliktu —
+  stop i blokada; bez `reset --hard`, `stash`, `clean`, `rebase`, `checkout`
+  na inną gałąź, `push` i bez PR.
+- Każdy wykonawca synchronizuje samodzielnie własne kopie robocze i raportuje
+  własne DEV (URL + SHA); zmiana PROD wymaga osobnej zgody właściciela i nigdy
+  nie jest wykonywana automatycznie przez mechanizm synchronizacji.
 
 ## 10. Ograniczenia gwarancji i bezpieczeństwa
 
@@ -347,8 +428,9 @@ właściciela.
 ## 11. Wersjonowanie i dystrybucja z GitHuba
 
 Kompletna implementacja protokołu (instrukcje `AGENTS.md` i
-`AGENTS.opencode.md`, skrypty CLI/start/wyzwalaczy/aliasu `brao`, konfiguracja,
-dokumentacja, testy, szablony Issue i raporty) jest wersjonowana w publicznym
+`AGENTS.opencode.md`, skrypty CLI/start/synchronizacji/wyzwalaczy/aliasu
+`brao`, konfiguracja, dokumentacja, testy, szablony Issue i raporty) jest
+wersjonowana w publicznym
 repozytorium `kielak1/braggly` na istniejącej gałęzi `testy`, w katalogu
 `braggly-protocol/`. Wybór gałęzi i weryfikacja braku wdrożenia produkcyjnego
 (w tym odrzucenie `dev` z powodu powiązania z Railway) są opisane w

@@ -70,6 +70,7 @@ REQUIRED_FILES = {
     "AGENTS.opencode.md",
     "config/braggly-protocol.json",
     "scripts/braggly-dispatch.py",
+    "scripts/braggly-sync.py",
     "scripts/braggly-start.py",
     "scripts/braggly-bra-trigger.py",
     "scripts/braggly-brao-trigger.py",
@@ -256,6 +257,9 @@ def _validate_required(files: dict[str, bytes]) -> None:
         raise InstallerError("Niepoprawny JSON w config/braggly-protocol.json") from exc
     if not isinstance(config, dict) or config.get("schema") != "braggly-protocol-config-v1":
         raise InstallerError("Niepoprawny schemat config/braggly-protocol.json")
+    sync = config.get("sync")
+    if not isinstance(sync, dict) or sync.get("schema") != "braggly-sync-config-v1":
+        raise InstallerError("Brak poprawnej sekcji sync w config/braggly-protocol.json")
 
 
 def _opencode_config_bytes(root: Path) -> bytes:

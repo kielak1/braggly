@@ -121,6 +121,7 @@ właśnie commita (snapshot jest spójny w ramach jednego uruchomienia). SHA
 cd "$ROOT"
 python3 scripts/braggly-dispatch.py doctor --executor brao --offline   # VM
 # python3 scripts/braggly-dispatch.py doctor --executor bra --offline  # Mac (~/projekty/braggly)
+python3 scripts/braggly-sync.py --executor brao --repo all             # plan odczytowy
 python3 -m unittest discover -s tests -v
 python3 -c 'import json,pathlib; d=json.loads(pathlib.Path(".braggly/protocol-version.json").read_text()); print(d["source"], d["source_ref"], d["commit_sha"])'
 ```
@@ -131,7 +132,11 @@ Na Macu dodatkowo sprawdź integrację `bra` bez modyfikowania powłoki:
 Testy `unittest` są w pełni offline (fałszywe API GitHub, tymczasowe
 repozytoria Git/RC); nie zapisują Issue i nie uruchamiają modeli. Sprawdzają
 m.in. wyzwalacz `bra`, brak uruchamiania Codexa przez wrapper, brak modyfikacji
-aliasu `bra`/RC przez weryfikator oraz instalator protokołu.
+aliasu `bra`/RC przez weryfikator, instalator protokołu (w tym
+`scripts/braggly-sync.py`) oraz mechanizm synchronizacji na izolowanych
+tymczasowych repozytoriach (obu wykonawców, blokady konfliktów/nieznanego kodu,
+ochronę plików DEV, sekretów i stashy, rozdzielenie protokołu i brak zgody na
+PROD).
 
 ## 4. Bezpieczeństwo i granice
 
@@ -141,9 +146,17 @@ aliasu `bra`/RC przez weryfikator oraz instalator protokołu.
   `config/`, `scripts/`, `docs/`, `tests/`, `reports/`, `.opencode/plugins/`) i
   odrzuca m.in. `.env*`, `dev-secrets/`, `frontend/`, `backend/`.
 - Instalator nigdy nie usuwa plików i nie zmienia:
-  `frontend/next.config.mjs`, `frontend/.env.local`, `backend/.env*`,
-  `dev-secrets/*`, aliasu `bra`, plików RC powłok, konfiguracji tmux,
-  konfiguracji dostawców modeli (`codex`/`codex-ds`) ani konfiguracji usług.
+  `frontend/next.config.mjs`, `frontend/.env.local`,
+  `frontend/src/styles/globals.css`, `backend/.env*`, `dev-secrets/*`, stashy
+  Git, aliasu `bra`, plików RC powłok, konfiguracji tmux, konfiguracji
+  dostawców modeli (`codex`/`codex-ds`) ani konfiguracji usług.
+- Mechanizm synchronizacji (`scripts/braggly-sync.py`) jest instalowany jako
+  plik protokołu, ale nie jest automatycznie uruchamiany przez instalator.
+  Pozwala wyłącznie na lokalny plan/apply (źródła: backend `origin/prod`,
+  frontend `origin/main`), chroni pliki DEV/sekrety/stashe, blokuje konflikty i
+  nieznany lokalny kod, nie pushuje i nie wdraża; PROD wymaga osobnej zgody
+  właściciela (`--mode prod --owner-consent-prod BRA-...`, a `--apply` w PROD
+  jest zabronione).
 - `.opencode/opencode.jsonc` jest generowany lokalnie z absolutną ścieżką
   pluginu dla danego workspace (nie jest kopiowany z innej maszyny).
 - Sposób uruchamiania agenta należy do użytkownika. Na Macu alias `bra` służy

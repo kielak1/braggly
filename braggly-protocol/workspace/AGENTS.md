@@ -65,8 +65,10 @@ dyspozycji przez wyzwalacz `bra` opisany w sekcji 3.
   `git checkout` na inne gałęzie bez wyraźnego polecenia w dyspozycji. Nie
   twórz PR.
 - Zachowaj wszystkie lokalne pliki i poprawki DEV Codexa (konfiguracja,
-  nieśledzone pliki środowiskowe, `frontend/next.config.mjs`, `.env.local`,
-  sekrety). Nie commituj plików sekretów ani lokalnej konfiguracji DEV.
+  nieśledzone pliki środowiskowe, `frontend/next.config.mjs`,
+  `frontend/.env.local`, `frontend/src/styles/globals.css`, katalog
+  `dev-secrets/` oraz istniejące stashe Git, sekrety). Nie commituj plików
+  sekretów ani lokalnej konfiguracji DEV.
 - Wartości plików `.env*`, `dev-secrets/*` i konfiguracji z kluczami API są
   wrażliwe. Nie wypisuj ich w Issue, raportach, commitach, logach, promptach
   ani odpowiedziach. W raportach podawaj wyłącznie nazwy plików i status.
@@ -98,6 +100,45 @@ dyspozycji przez wyzwalacz `bra` opisany w sekcji 3.
   - `report --issue N --state blocked --claim-id C --executor bra --note ...`
     (blokada + `status:blocked`),
   - `repos --executor bra` — gałęzie, SHA i zmiany obu repozytoriów.
+
+### Synchronizacja zaakceptowanego kodu przed zadaniem aplikacyjnym
+
+- Zaakceptowane źródła kodu aplikacji: backend `origin/prod`, frontend
+  `origin/main`. Protokół jest wersjonowany oddzielnie w katalogu
+  `braggly-protocol/` na gałęzi `testy` i nigdy nie miesza się z kodem
+  aplikacji; aktualizujesz go wyłącznie przez
+  `python3 scripts/braggly-protocol-install.py --root "$PWD" --ref testy`.
+- Przed zadaniem zmieniającym kod aplikacji uruchom najpierw plan odczytowy:
+  `python3 scripts/braggly-sync.py --executor bra --repo all` (opcjonalnie
+  `--fetch` dla odczytowego pobrania ref źródłowej; tylko jeśli dyspozycja na
+  to pozwala). Plan nie modyfikuje repozytoriów. `--apply` wykonuje wyłącznie
+  lokalną synchronizację i tylko gdy plan nie jest zablokowany oraz dyspozycja
+  na to pozwala.
+- Mechanizm blokuje automatyczną synchronizację (kod wyjścia `2`) bez utraty
+  danych m.in. przy: rozbieżnych historiach bez wspólnego przodka, lokalnych
+  commitach poza ścieżkami protokołu, nieznanych lokalnych zmianach lub plikach
+  nieśledzonych, zmianach staged, modyfikacji plików sekretów, próbie zmiany
+  przez źródło chronionych ścieżek (`frontend/next.config.mjs`,
+  `frontend/src/styles/globals.css`, `frontend/.env.local`), konfliktach
+  scalenia oraz zmianie `dev-secrets/`, plików chronionych lub stashy.
+  Zablokowanego planu nie obchodź: zgłoś blokadę lub czekaj na decyzję
+  właściciela. Nie używaj `git reset --hard`, `git clean`, `git stash`,
+  `git rebase`, `git checkout` na inną gałąź ani `git push`.
+- Chronione lokalne pliki DEV, `dev-secrets/` i istniejące stashe Git muszą
+  pozostać niezmienione (mechanizm weryfikuje to przed i po operacji, bez
+  wypisywania zawartości sekretów). Protokół aktualizuj oddzielnie od
+  synchronizacji aplikacji; wynik planu zawiera `protocol.update_available` i
+  podpowiedź instalatora.
+- Każdy wykonawca synchronizuje samodzielnie wyłącznie własne kopie robocze na
+  swoim hoście i raportuje własne DEV (URL + SHA z sekcji `dev.reported`
+  wyniku) oraz SHA lokalne i źródłowe. Nie dotykaj DEV ani repozytoriów
+  drugiego wykonawcy.
+- PROD wymaga osobnej zgody właściciela: `--mode prod` bez
+  `--owner-consent-prod BRA-...` kończy się blokadą (`PROD_CONSENT_REQUIRED`),
+  a `--apply` w trybie PROD jest zawsze zabronione (`PROD_APPLY_FORBIDDEN`).
+  Samo `owner_approved: true` ani opcjonalne `prod_approved: true` w dyspozycji
+  nie zastępuje tej zgody. Mechanizm nie pushuje i nie wykonuje wdrożeń
+  Railway/Vercel ani zmian PROD.
 
 ### Wyzwalacz `bra` w działającym agencie (Codex / codex-ds)
 
@@ -177,11 +218,13 @@ wyzwalacz nie jest uruchamiany; odpowiadaj normalnie jako Codex.
   wydawniczej/środowiska według swojej procedury. Wykonawca nie wykonuje tej
   synchronizacji automatycznie, nie pushuje i nie scala gałęzi.
 - Gdy właściciel ogłosi zakończenie synchronizacji, przed kolejną dyspozycją
-  można zaktualizować lokalną gałąź wyłącznie przez bezpieczne
-  `git fetch` + `git merge --ff-only`, tylko przy czystym drzewie (poza
-  chronionymi plikami DEV) i tylko gdy nie wymaga to nowej gałęzi. W razie
-  rozbieżności, brudnego drzewa lub konfliktu — zatrzymaj się i zgłoś blokadę;
-  nie używaj `reset --hard`, `stash` ani `clean`.
+  można zaktualizować lokalną gałąź wyłącznie przez bezpieczny plan/apply
+  `scripts/braggly-sync.py` (źródła: backend `origin/prod`, frontend
+  `origin/main`; protokół oddzielnie na `testy`) albo bezpieczne
+  `git fetch` + `git merge --ff-only`, tylko przy czystym drzewie poza
+  chronionymi plikami DEV i tylko gdy nie wymaga to nowej gałęzi. W razie
+  rozbieżności, nieznanego lokalnego kodu, brudnego drzewa lub konfliktu —
+  zatrzymaj się i zgłoś blokadę; nie używaj `reset --hard`, `stash` ani `clean`.
 - Wszelkie zmiany organizacyjne (nowe etykiety, zmiana konfiguracji protokołu)
   wymagają jawnej decyzji właściciela; nie zmieniaj plików protokołu w ramach
   zwykłej dyspozycji programistycznej.
