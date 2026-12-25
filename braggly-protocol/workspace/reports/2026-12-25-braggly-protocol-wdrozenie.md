@@ -1,0 +1,268 @@
+# Braggly — wdrożenie protokołu komunikacyjnego BRA-001
+
+**Data:** 2026-12-25  \
+**Wykonawca wdrożenia:** OpenCode (`brao`, VM `lima-lai-agent`)  \
+**Centrum dyspozycji i raportów:** GitHub Issues `kielak1/braggly`  \
+**Status:** wdrożone i zweryfikowane dla `brao` (VM); opublikowane w `kielak1/braggly` na gałęzi `testy` w katalogu `braggly-protocol/`; przygotowane do instalacji z GitHuba na Macu dla `bra` (Codex).
+
+## 1. Opis wdrożonego protokołu
+
+Protokół BRA-001 zastępuje wcześniejszy mechanizm LAI/Harcownik/Bankman jako
+centrum dyspozycji i raportów, wykorzystując GitHub Issues w `kielak1/braggly`.
+
+- **Dyspozycja** to Issue z jednym blokiem JSON ```` ```braggly-dispatch ````
+  (schemat `braggly-dispatch-v1`): `dispatch_id`, `executor`, `owner_approved`,
+  `repos`, `scope`, `acceptance`, `permissions`, opcjonalnie `base_branch`.
+- **Wykonawca** jest wskazany jednoznacznie: etykieta `executor:bra`
+  (Codex / Mac Studio) albo `executor:brao` (OpenCode / VM) oraz pole
+  `executor` w JSON muszą być zgodne. Issue dla jednego wykonawcy może mieć
+  najwyżej jedną aktywną dyspozycję.
+- **Maszyna stanów** opiera się na dokładnie jednej etykiecie statusu:
+  `status:approved` → `status:in-progress` → `status:review` albo
+  `status:blocked`. Właściciel zatwierdza (`owner_approved: true`,
+  `status:approved`), odbiera raport i zamyka Issue. Wykonawca nigdy nie zamyka
+  Issue i nie zmienia treści Issue ani etykiety wykonawcy.
+- **Pobieranie po starcie aliasu:** alias `brao`/`bra` otwiera lub wznawia sesję
+  tmux i uruchamia `scripts/braggly-start.py` (preflight → `pull` → start
+  agenta z promptem handoffu albo bez zadania, gdy brak dyspozycji). Błąd lub
+  konflikt zatrzymuje start bez przekazania zakresu modelowi.
+- **Claim i konflikt:** deterministyczny `claim_id` z hosta, komentarz z ukrytym
+  markerem (digest dyspozycji, SHA obu repo, host), lokalny `flock`, weryfikacja
+  odczytem po zapisie, wykrywanie równoległych claimów i zmiany treści Issue po
+  przejęciu. Brak transakcyjnego CAS w GitHub Issues API jest jawnie
+  udokumentowany jako ograniczenie gwarancji.
+- **Trigger promptu `brao`:** pasywny plugin OpenCode
+  `.opencode/plugins/braggly-dispatch/index.ts` reaguje wyłącznie na prompt
+  równy dokładnie `brao` i wywołuje `scripts/braggly-brao-trigger.py`
+  (ponowny `pull`/wznowienie claimu).
+- **Raport:** `report` publikuje komentarz z markerem w Issue, zapisuje kopię
+  atomowo w `reports/YYYY-MM-DD-<dispatch_id>-issue-<N>.md`, zmienia etykietę na
+  `status:review`/`status:blocked`, jest idempotentny i nigdy nie zamyka Issue.
+  Raport zawiera SHA i zmiany obu repozytoriów od przejęcia, wyniki testów,
+  weryfikację DEV i uwagi; nie ujawnia zawartości plików sekretów (tylko nazwy).
+- **DEV:** każdy wykonawca samodzielnie aktualizuje i weryfikuje wyłącznie własne
+  środowisko (`brao`: `braggly-lai-*`, porty 4001/8092; `bra`: `bragglydev` /
+  `bragglybackenddev`). Wynik weryfikacji DEV jest obowiązkowy w raporcie (albo
+  jawnie `NOT APPLICABLE` z powodem).
+- **Synchronizacja:** po akceptacji i zamknięciu Issue przez właściciela oraz
+  ogłoszeniu zakończenia synchronizacji dozwolone jest wyłącznie bezpieczne
+  `git fetch` + `git merge --ff-only` na czystym drzewie (poza chronionymi
+  plikami DEV), bez nowych gałęzi, `reset --hard`, `stash`, `clean`, `rebase`,
+  `push` i PR.
+- **Dystrybucja z GitHuba:** kompletna implementacja (instrukcje, skrypty,
+  konfiguracja, dokumentacja, testy, szablony Issue i ten raport) jest
+  wersjonowana w `kielak1/braggly` na istniejącej gałęzi `testy` w katalogu
+  `braggly-protocol/`. Instalator/aktualizator `braggly-protocol/install.py`
+  pobiera snapshot z GitHuba dla rozwiązanego commita, instaluje wyłącznie pliki
+  protokołu, tworzy kopie zapasowe zmienianych plików i zapisuje metadane w
+  `.braggly/protocol-version.json`. Nie dotyka kodu aplikacji ani plików
+  sekretów/DEV. Szczegóły i uzasadnienie wyboru gałęzi:
+  `docs/INSTALL-FROM-GITHUB.md`.
+- **Bezpieczeństwo:** nie modyfikowano `local-ai-platform`, kodu funkcjonalnego
+  aplikacji, PROD, usług Codexa ani plików chronionych DEV
+  (`frontend/next.config.mjs`, `frontend/.env.local`, plików `.env*`,
+  `dev-secrets/*`).
+
+Dokumentacja:
+
+- `docs/BRA-001-protocol.md` — kontrakt, maszyna stanów, CLI, claim, raport,
+  ograniczenia CAS i bezpieczeństwa.
+- `docs/issue-template.md` — szablon Issue i checklista właściciela.
+- `docs/operations.md` — codzienna obsługa obu wykonawców, komendy, DEV,
+  rozwiązywanie sytuacji, synchronizacja.
+- `docs/mac-codex-install.md` — instalacja i weryfikacja `bra` na Macu.
+- `docs/INSTALL-FROM-GITHUB.md` — instalacja i aktualizacja protokołu z GitHuba
+  na obu maszynach, bezpieczeństwo i wybór gałęzi `testy`.
+- `AGENTS.opencode.md` — stałe instrukcje dla OpenCode (`brao`).
+- `AGENTS.md` — stałe instrukcje dla Codexa (`bra`).
+
+## 2. Wykaz utworzonych i zmienionych plików
+
+### Workspace Braggly (`/home/tadek.guest/projekty-opencode/braggly`)
+
+| Plik | Przeznaczenie |
+|---|---|
+| `AGENTS.opencode.md` | instrukcje OpenCode (`brao`), protokół BRA-001, granice, DEV |
+| `AGENTS.md` | instrukcje Codex (`bra`), protokół BRA-001, granice, DEV |
+| `config/braggly-protocol.json` | konfiguracja executorów, statusów, repozytoriów i DEV |
+| `scripts/braggly-dispatch.py` | CLI protokołu (status/list/validate/find-active/claim/handoff/pull/report/repos/doctor/setup-labels) |
+| `scripts/braggly-start.py` | wrapper startowy aliasu: preflight → pull → uruchomienie agenta |
+| `scripts/braggly-brao-trigger.py` | trigger promptu `brao` dla pluginu OpenCode |
+| `scripts/braggly-install-brao-alias.sh` | instalator aliasu `brao` (bash/zsh, backup, idempotencja) |
+| `scripts/braggly-install-bra.sh` | instalator aliasu `bra` dla Maca (wymaga macOS poza `--dry-run`) |
+| `scripts/braggly-protocol-install.py` | instalator/aktualizator protokołu z GitHuba (instalowany też jako `braggly-protocol/install.py`) |
+| `.opencode/plugins/braggly-dispatch/index.ts` | pasywny plugin promptu OpenCode |
+| `.opencode/opencode.jsonc` | rejestracja lokalnego pluginu ścieżką absolutną (generowany lokalnie przez instalator) |
+| `tests/test_braggly_protocol.py` | 53 testy jednostkowe offline (fake GitHub API, tymczasowe repo Git i RC, instalator protokołu) |
+| `docs/BRA-001-protocol.md` | dokumentacja protokołu |
+| `docs/issue-template.md` | szablon Issue dyspozycji |
+| `docs/operations.md` | runbook codziennej obsługi |
+| `docs/mac-codex-install.md` | instrukcja instalacji `bra` na Macu |
+| `docs/INSTALL-FROM-GITHUB.md` | instalacja/aktualizacja z GitHuba, wybór gałęzi `testy`, weryfikacja |
+| `reports/2026-12-25-braggly-protocol-wdrozenie.md` | ten raport |
+
+Pliki wcześniejsze (`reports/2026-12-25-braggly-repository-state.md`,
+`reports/2026-12-24-*`, `scripts/run-with-env.py`, skrypty startowe DEV)
+zachowano bez zmian. Katalogi `config/`, `docs/`, `tests/`, `.braggly/`
+utworzono w ramach wdrożenia.
+
+### Środowisko lokalne VM
+
+| Element | Zmiana |
+|---|---|
+| `~/.bashrc` | dodano blok markera `Braggly OpenCode alias brao (BRA-001)`; kopia zapasowa `~/.bashrc.bak.20261225185458` |
+| `~/.zshrc` | dodano blok markera `Braggly OpenCode alias brao (BRA-001)`; kopia zapasowa `~/.zshrc.bak.20261225185458` |
+
+### GitHub `kielak1/braggly`
+
+- Utworzono etykiety protokołu: `executor:bra`, `executor:brao`,
+  `status:approved`, `status:in-progress`, `status:review`, `status:blocked`
+  (drugie uruchomienie `setup-labels`: wszystkie `unchanged`).
+- Nie utworzono żadnego Issue, PR ani gałęzi. Nie zmieniano istniejących Issues
+  (wcześniej brak Issues w repo).
+
+### Repozytoria aplikacyjne
+
+- `backend/` — bez zmian (`lai/development`, `592a8e5a3ac8…`, clean).
+- `frontend/` — bez zmian (`lai/development`, `0dce4fa2e879…`); zachowane
+  lokalne ` M next.config.mjs` i `?? .env.local`.
+- Brak commitów, `git push`, nowych gałęzi, PR i zmian w PROD.
+
+## 3. Wyniki weryfikacji
+
+| Test / sprawdzenie | Wynik | Szczegóły |
+|---|---|---|
+| `python3 -m py_compile scripts/braggly-protocol-install.py scripts/braggly-dispatch.py scripts/braggly-brao-trigger.py scripts/braggly-start.py tests/test_braggly_protocol.py` | PASS | brak błędów składni |
+| `python3 -m unittest discover -s tests` | PASS | **53 testy, 0 błędów**; testy offline: walidacja kontraktu i etykiet, claim/resume/konflikt, zmiana digestu, handoff, raporty `reported`/`blocked`, idempotencja i odzyskanie po błędzie POST/etykiety, brak zamykania Issue, `setup_labels` (tworzenie/aktualizacja/422 race), `find-active`, walidacja hosta, snapshot repo, `doctor`, `braggly-start.py` (idle/dispatch/blocked), trigger `brao`, instalatory `brao`/`bra`, instalator/aktualizator protokołu (CREATE/UPDATE/UNCHANGED, `--dry-run`, kopie zapasowe, ochrona plików DEV i `.env`, odrzucanie niedozwolonych ścieżek i brakujących plików) |
+| Instalator protokołu na tymczasowym workspace (`--source-dir backend`, `--dry-run` i instalacja) | PASS | utworzono 18 plików; `AGENTS.md`, skrypty, plugin, docs i raport zainstalowane; pliki chronione `frontend/next.config.mjs`, `frontend/.env.local`, `backend/.env`, `dev-secrets/*` nienaruszone; `scripts/braggly-protocol-install.py` i `.opencode/opencode.jsonc` wygenerowane lokalnie |
+| `sh -n scripts/braggly-install-brao-alias.sh scripts/braggly-install-bra.sh` | PASS | brak błędów składni |
+| `python3 scripts/braggly-dispatch.py doctor --executor brao --offline` | PASS | `ok: true`; executor/environment/instructions/repositories |
+| `python3 scripts/braggly-dispatch.py doctor --executor brao` | PASS | dodatkowo `github_auth: ok` |
+| `python3 scripts/braggly-dispatch.py setup-labels` (1. i 2. raz) | PASS | pierwsze: 6 × `created`; drugie: 6 × `unchanged`; `gh label list` potwierdza etykiety |
+| `python3 scripts/braggly-dispatch.py find-active --executor brao` | PASS | poprawne `Brak aktywnej dyspozycji`, exit 1 (brak Issues) |
+| `python3 scripts/braggly-start.py --executor brao --dry-run` | PASS | `mode: idle`, preflight OK, planowane polecenie `opencode --standalone`; brak wywołania modelu |
+| Ładowanie pluginu OpenCode (`plugin list` z logowaniem debug) | PASS | log `loading plugin` dla `.opencode/plugins/braggly-dispatch`; brak błędu; brak promptu/modelu; `No plugins found` to normalne zachowanie `plugin list` |
+| Instalator `brao`: `--dry-run`, instalacja na testowym RC, idempotencja, backup, ochrona cudzych wpisów, niekompletny marker, zachowanie wewnątrz/zewnątrz tmux | PASS | sprawdzone w testach jednostkowych i na żywo na `~/.bashrc`/`~/.zshrc` |
+| `bash -n ~/.bashrc` + `bash -ic 'type brao'` | PASS | funkcja `brao` zdefiniowana; blok w `~/.bashrc` i `~/.zshrc` |
+| Instalator `bra`: `--dry-run`, test `--allow-non-mac` na tymczasowym RC, blokada zapisu na Linux bez flagi, walidacja sesji | PASS (tylko testy) | właściwa instalacja na Macu: **NOT RUN** |
+| Testy DEV (bez zmian w PROD): HTTP `https://braggly-lai.kielak.com/` = 200; `https://bragglybackend-lai.kielak.com/` = 403 (oczekiwane bez auth); `braggly-lai-frontend.service` i `braggly-lai-backend.service` = active | PASS | brak restartów w ramach wdrożenia (nie zmieniano kodu aplikacji) |
+| End-to-end z prawdziwą dyspozycją (utworzenie Issue, auto-pull z aliasu, raport) | NOT RUN | brak Issues w repo; wymaga utworzenia zatwierdzonego Issue przez właściciela; nie tworzono testowego Issue na zdalnym repo |
+| Instalacja i weryfikacja `bra` na Macu, DEV Codexa, składnia `codex` | NOT RUN | brak dostępu z VM do Maca; procedura w `docs/mac-codex-install.md` |
+
+## 4. Instrukcja codziennej obsługi
+
+### Właściciel
+
+1. Utwórz Issue z `docs/issue-template.md` w `kielak1/braggly`.
+2. Ustaw dokładnie jedną etykietę `executor:brao` (VM) albo `executor:bra`
+   (Mac) oraz dokładnie jedną `status:approved`. Upewnij się, że dla danego
+   wykonawcy nie ma innej aktywnej dyspozycji.
+3. Uruchom alias właściwego wykonawcy (`brao` w VM, `bra` na Macu). Alias
+   wykona preflight, przejmie dyspozycję i uruchomi agenta z promptem.
+4. Odbierz raport: Issue dostaje `status:review` (lub `status:blocked`),
+   komentarz z markerem i kopia w `reports/`. Zweryfikuj wyniki i DEV.
+5. Po akceptacji zamknij Issue. Zamknięcie Issue jest wyłącznie decyzją
+   właściciela.
+6. Synchronizacja kodu po akceptacji odbywa się według decyzji właściciela;
+   wykonawca może po ogłoszeniu zakończenia synchronizacji wykonać wyłącznie
+   `git fetch` + `git merge --ff-only` na czystym drzewie.
+
+### `brao` — OpenCode w VM
+
+```bash
+brao
+```
+
+- Poza tmux: tworzy/dołącza sesję tmux `brao` i uruchamia wrapper startowy.
+- Wewnątrz tmux: przełącza do sesji `brao`; gdy jej nie ma, tworzy ją
+  odłączoną i przełącza.
+- W sesji: preflight → `pull` → `opencode --standalone --prompt <handoff>`
+  albo `opencode --standalone` bez zadania.
+- W OpenCode wpisanie dokładnie `brao` ponownie pobiera/wznawia aktywną
+  dyspozycję przez plugin promptu.
+- Błąd/konflikt: `BRAGGLY BLOCKED: ...`, brak przekazania zakresu modelowi,
+  otwarta powłoka w sesji (napraw przyczynę i uruchom ponownie).
+- Bieżąca sesja tmux `brao` (utworzona przed instalacją aliasu) nie wykonuje
+  jeszcze auto-pull; po zakończeniu bieżącej pracy zamknij ją świadomie i
+  uruchom `brao` ponownie.
+
+Przykładowy raport:
+
+```bash
+python3 scripts/braggly-dispatch.py report \
+  --issue 123 --state reported --executor brao \
+  --claim-id BRAO-CLAIM-... \
+  --results "pytest -q: 42 passed; npm run lint: OK; npm run build: OK" \
+  --dev-check "frontend HTTP 200; backend HTTP 403 (bez auth); usługi active; logi bez błędów krytycznych" \
+  --commit-backend <SHA> --commit-frontend <SHA>
+```
+
+Blokada:
+
+```bash
+python3 scripts/braggly-dispatch.py report \
+  --issue 123 --state blocked --executor brao \
+  --claim-id BRAO-CLAIM-... \
+  --note "Powód blokady i wymagana decyzja właściciela."
+```
+
+### `bra` — Codex na Macu
+
+Po instalacji protokołu z GitHuba na Macu (sekcja 1 `docs/mac-codex-install.md`
+i `docs/INSTALL-FROM-GITHUB.md`) i wykonaniu procedury z
+`docs/mac-codex-install.md`:
+
+```bash
+bra
+```
+
+- Sesja tmux `bra`: preflight → `pull` → `codex --cd <workspace> <prompt>`
+  albo `codex --cd <workspace>` bez zadania.
+- Raporty: te same komendy CLI z `--executor bra`; DEV Codexa aktualizowany
+  wyłącznie lokalną procedurą na Macu.
+
+## 5. Blokady i ryzyka pozostałe po wdrożeniu
+
+1. **Brak dostępu z VM do Maca** — nie można było zainstalować protokołu z
+   GitHuba na Macu, zainstalować aliasu `bra`, zweryfikować DEV Codexa ani
+   przetestować `codex`. Pliki są dostępne w `kielak1/braggly` na gałęzi
+   `testy` (`braggly-protocol/`); wymagane działanie właściciela/Codexa na Macu
+   według `docs/mac-codex-install.md` i `docs/INSTALL-FROM-GITHUB.md`. Instalator
+   nie wymaga kopiowania plików z VM ani sekretów i nie nadpisuje plików DEV.
+2. **Nieznana ścieżka i gałąź robocza Codexa** — config ma `branch: null` dla
+   `bra`; rzeczywista gałąź i katalog workspace na Macu muszą zostać potwierdzone
+   w handoffie/raporcie. Jeśli właściciel chce sztywnej walidacji gałęzi, może
+   ustawić `branch` w configu po potwierdzeniu nazwy.
+3. **Niezweryfikowana składnia CLI `codex`** — wrapper zakłada
+   `codex --cd <workspace> <prompt>` (lub `codex --cd <workspace>` bez
+   dyspozycji); brak `codex` w VM uniemożliwił weryfikację. Przed pierwszym
+   użyciem sprawdź `codex --help`; jeśli składnia jest inna, wrapper wymaga
+   dostosowania w ramach zatwierdzonej zmiany (lub `BRAGGLY_CODEX_BIN`).
+4. **Brak rzeczywistego testu end-to-end** — nie utworzono testowego Issue na
+   zdalnym repo (wymaga decyzji właściciela). Po utworzeniu pierwszego
+   zatwierdzonego Issue warto sprawdzić pełny cykl pull → praca → raport →
+   zamknięcie.
+5. **GitHub Issues API nie zapewnia transakcyjnego CAS** — protokół używa
+   lokalnego `flock`, deterministycznego `claim_id`, markerów i weryfikacji po
+   zapisie; wykryty konflikt zatrzymuje pracę i wymaga decyzji właściciela
+   (nie wolno obchodzić konfliktu ani zmieniać `claim_id`). Ograniczenie jest
+   udokumentowane w `docs/BRA-001-protocol.md`.
+6. **Istniejąca sesja tmux `brao`** — nie została zatrzymana; nowe
+   auto-pull zacznie działać po świadomym zamknięciu i ponownym uruchomieniu
+   aliasu.
+7. **Uwaga bezpieczeństwa (poza zakresem zmian)** — w publicznych repo
+   aplikacyjnych znajdują się wrażliwe wartości w śledzonych plikach env
+   (`frontend/.env.development`, `backend/.env*`). Nie modyfikowano ich w tym
+   wdrożeniu; nie kopiowano ich wartości do Issue, raportów, promptów, logów
+   ani commitów. Właściciel powinien rozważyć odrębną dyspozycję rotacji/
+   oczyszczenia tych plików.
+
+## 6. Szybka diagnoza
+
+```bash
+cd /home/tadek.guest/projekty-opencode/braggly
+python3 scripts/braggly-dispatch.py doctor --executor brao
+python3 scripts/braggly-dispatch.py repos --executor brao
+python3 scripts/braggly-dispatch.py status --executor brao
+python3 -m unittest discover -s tests -v
+```

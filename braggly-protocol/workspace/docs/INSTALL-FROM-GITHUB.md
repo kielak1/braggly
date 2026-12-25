@@ -1,0 +1,153 @@
+# Braggly — instalacja i aktualizacja protokołu BRA-001 z GitHuba
+
+Protokół Braggly BRA-001 jest wersjonowany w publicznym repozytorium
+[`kielak1/braggly`](https://github.com/kielak1/braggly) na istniejącej gałęzi
+`testy`, w katalogu [`braggly-protocol/`](https://github.com/kielak1/braggly/tree/testy/braggly-protocol).
+Zawiera on wszystkie pliki protokołu przeznaczone do workspace Braggly
+(odpowiednik `braggly-protocol/workspace/`), instalator z GitHuba oraz szablony
+Issue w `.github/ISSUE_TEMPLATE/`.
+
+Zakres instalacji jest ograniczony do plików protokołu: instalator **nie
+modyfikuje** kodu aplikacji, repozytoriów `backend/` i `frontend/`, plików
+konfiguracji DEV (`frontend/next.config.mjs`), plików `.env*`, katalogu
+`dev-secrets/` ani istniejących plików RC/aliasów. Zmieniane pliki są
+kopiowane do `.braggly/backups/protocol-<timestamp>/`, a metadane wersji trafiają
+do `.braggly/protocol-version.json`.
+
+## 1. Instalacja / aktualizacja na obu maszynach
+
+Wymagania: `python3` (biblioteka standardowa), dostęp do GitHuba (publiczne
+repozytorium, bez tokenów), istniejący katalog workspace Braggly z katalogami
+`backend/` i `frontend/`.
+
+### OpenCode (`brao`, VM Linux)
+
+```bash
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
+curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
+  | python3 - --root "$ROOT" --ref testy
+```
+
+Następnie (jeśli alias nie jest jeszcze zainstalowany lub ma być odświeżony):
+
+```bash
+sh "$ROOT/scripts/braggly-install-brao-alias.sh" --dry-run
+sh "$ROOT/scripts/braggly-install-brao-alias.sh"
+source ~/.bashrc   # lub ~/.zshrc; następnie sprawdź: type brao
+```
+
+### Codex (`bra`, Mac Studio)
+
+```bash
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
+curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
+  | python3 - --root "$ROOT" --ref testy
+```
+
+Następnie (na macOS):
+
+```bash
+sh "$ROOT/scripts/braggly-install-bra.sh" --dry-run
+sh "$ROOT/scripts/braggly-install-bra.sh"
+source ~/.zshrc    # lub plik z $ZDOTDIR; następnie sprawdź: type bra
+```
+
+> Uwaga: właściwa instalacja aliasu `bra` na Macu wymaga macOS (Darwin); na
+> innych systemach dostępny jest tylko `--dry-run` (testowo `--allow-non-mac`).
+> Szczegóły: [`mac-codex-install.md`](mac-codex-install.md).
+
+## 2. Kolejne aktualizacje
+
+Po pierwszej instalacji w workspace jest lokalny instalator
+`scripts/braggly-protocol-install.py`. Aktualizacja pobiera najnowszy stan
+katalogu `braggly-protocol/` z GitHuba (domyślnie gałąź `testy`) i podmienia
+wyłącznie pliki zarządzane protokołem:
+
+```bash
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
+python3 "$ROOT/scripts/braggly-protocol-install.py" --root "$ROOT" --dry-run
+python3 "$ROOT/scripts/braggly-protocol-install.py" --root "$ROOT"
+```
+
+Zamiast lokalnego instalatora można zawsze użyć jednolinijkowca `curl ... | python3 -`
+z sekcji 1 — jest to zarazem sposób pierwszej instalacji i aktualizacji.
+
+Przydatne opcje:
+
+| Opcja | Znaczenie |
+|---|---|
+| `--root DIR` | katalog workspace (domyślnie `$BRAGGLY_ROOT` albo `~/projekty-opencode/braggly`) |
+| `--ref REF` | gałąź/tag/SHA protokołu (domyślnie `testy`; można wskazać pełny SHA commita dla powtarzalności) |
+| `--dry-run` | pokaż plan CREATE/UPDATE/WOULD_* bez zapisu plików |
+| `--source-dir DIR` | lokalny checkout repozytorium/katalog `braggly-protocol/` (testy/offline) |
+
+Domyślnie instalator pobiera drzewo GitHuba dla podanego ref, ustala dokładny
+`commit_sha`, a następnie pobiera pliki z `raw.githubusercontent.com` dla tego
+właśnie commita (snapshot jest spójny w ramach jednego uruchomienia). SHA
+źródła i hashe plików są zapisywane w `.braggly/protocol-version.json`.
+
+## 3. Weryfikacja po instalacji / aktualizacji
+
+```bash
+cd "$ROOT"
+python3 scripts/braggly-dispatch.py doctor --executor brao --offline   # VM
+# python3 scripts/braggly-dispatch.py doctor --executor bra --offline  # Mac
+python3 -m unittest discover -s tests -v
+python3 -c 'import json,pathlib; d=json.loads(pathlib.Path(".braggly/protocol-version.json").read_text()); print(d["source"], d["source_ref"], d["commit_sha"])'
+```
+
+Testy `unittest` są w pełni offline (fałszywe API GitHub, tymczasowe
+repozytoria Git/RC); nie zapisują Issue i nie uruchamiają modeli.
+
+## 4. Bezpieczeństwo i granice
+
+- Repozytorium `kielak1/braggly` jest publiczne; instalator nie wymaga ani nie
+  przyjmuje tokenów/sekretów. Nie podawaj w komendach żadnych tokenów.
+- Instalator akceptuje wyłącznie ścieżki z listy dozwolonych (instrukcje,
+  `config/`, `scripts/`, `docs/`, `tests/`, `reports/`, `.opencode/plugins/`) i
+  odrzuca m.in. `.env*`, `dev-secrets/`, `frontend/`, `backend/`.
+- Instalator nigdy nie usuwa plików i nie zmienia:
+  `frontend/next.config.mjs`, `frontend/.env.local`, `backend/.env*`,
+  `dev-secrets/*`, plików RC powłok ani konfiguracji usług.
+- `.opencode/opencode.jsonc` jest generowany lokalnie z absolutną ścieżką
+  pluginu dla danego workspace (nie jest kopiowany z innej maszyny).
+- Nie commituj do repozytorium protokołu żadnych plików sekretów ani wartości
+  zmiennych środowiskowych. W Issue, raportach, logach i promptach podawaj
+  wyłącznie nazwy plików i statusy.
+
+## 5. Gałąź `testy` i brak wdrożenia produkcyjnego
+
+Protokół jest publikowany na istniejącej gałęzi `testy` repozytorium
+`kielak1/braggly`. Wybór i weryfikacja przed push:
+
+- repozytorium nie ma workflow GitHub Actions (`.github/workflows` ani
+  zarejestrowanych workflow) i nie ma skonfigurowanych webhooków w repozytorium,
+  więc push nie uruchamia pipeline'u GitHub Actions;
+- wdrożenia Railway `braggly-prod / production` są tworzone dla commitów z
+  gałęzi `prod` (ostatni deployment `592a8e5…` = `origin/prod`); `prod` ani
+  `main` nie są modyfikowane;
+- **`dev` nie został wybrany:** w GitHub Deployments API istnieją rekordy
+  deploymentu w środowiskach `braggly-prod / production` oraz `braggly-prod / dev`
+  dla commita `8b5182d` (2026-07-05), który występuje wyłącznie na gałęzi
+  `dev` (później oznaczone jako `inactive`). Oznacza to ryzyko powiązania
+  pushy na `dev` z wdrożeniem produkcyjnym, dlatego `dev` jest pomijany;
+- `testy` wskazywała wcześniej `90bfb55` (0 commitów przed `prod`, 7 za
+  `prod`; ostatni commit z 2025-04-21), jest ancestorem `592a8e5`, więc push
+  jest zwykłym fast-forwardem (bez force), bez nowej gałęzi i bez PR;
+- nowy commit dotyczy wyłącznie katalogu `braggly-protocol/` oraz szablonów
+  `.github/ISSUE_TEMPLATE/` — nie zmienia żadnego pliku w `backend/` (katalog
+  aplikacji backend, w którym znajduje się `nixpacks.toml`), `frontend/` ani
+  plików środowiskowych. Nie modyfikuje kodu aplikacji.
+- Po push należy potwierdzić w GitHub Deployments API, że nie powstał żaden
+  nowy deployment produkcyjny (`prod`/`production`), a następnie można wykonać
+  instalację/aktualizację na obu maszynach zgodnie z sekcją 1.
+
+## 6. Powiązane pliki w repozytorium
+
+- [`braggly-protocol/install.py`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/install.py)
+- [`braggly-protocol/README.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/README.md)
+- [`braggly-protocol/workspace/AGENTS.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/AGENTS.md)
+- [`braggly-protocol/workspace/AGENTS.opencode.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/AGENTS.opencode.md)
+- [`braggly-protocol/workspace/docs/operations.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/docs/operations.md)
+- [`braggly-protocol/workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md`](https://github.com/kielak1/braggly/blob/testy/braggly-protocol/workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md)
+- [`.github/ISSUE_TEMPLATE/`](https://github.com/kielak1/braggly/tree/testy/.github/ISSUE_TEMPLATE)

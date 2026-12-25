@@ -1,0 +1,55 @@
+# Braggly — protokół BRA-001 (dystrybucja z GitHuba)
+
+Ten katalog zawiera kompletną implementację protokołu komunikacyjnego
+Braggly BRA-001, wersjonowaną w repozytorium `kielak1/braggly` na istniejącej
+gałęzi `testy`:
+
+- `install.py` — instalator i aktualizator protokołu pobierający snapshot z
+  GitHuba (biblioteka standardowa Pythona, bez tokenów i sekretów),
+- `workspace/` — pliki instalowane w katalogu workspace Braggly:
+  `AGENTS.md`, `AGENTS.opencode.md`, `config/braggly-protocol.json`,
+  `scripts/braggly-*.py`, skrypty instalacji aliasów, dokumentacja `docs/`,
+  testy offline `tests/`, plugin OpenCode `.opencode/plugins/braggly-dispatch/`
+  oraz raport wdrożeniowy `reports/`,
+- szablony Issue GitHub UI w `.github/ISSUE_TEMPLATE/`
+  (`braggly-dispatch-bra.md`, `braggly-dispatch-brao.md`).
+
+## Instalacja / aktualizacja
+
+```bash
+ROOT="${BRAGGLY_ROOT:-$HOME/projekty-opencode/braggly}"
+curl -fsSL https://raw.githubusercontent.com/kielak1/braggly/testy/braggly-protocol/install.py \
+  | python3 - --root "$ROOT" --ref testy
+```
+
+Kolejne aktualizacje (lokalny instalator pobrany przy pierwszej instalacji):
+
+```bash
+python3 "$ROOT/scripts/braggly-protocol-install.py" --root "$ROOT" --dry-run
+python3 "$ROOT/scripts/braggly-protocol-install.py" --root "$ROOT"
+```
+
+Instalator podmienia wyłącznie pliki protokołu, zapisuje kopie zmienianych
+plików w `.braggly/backups/protocol-<timestamp>/` i metadane wersji (SHA
+commita źródła) w `.braggly/protocol-version.json`. Nie modyfikuje kodu
+aplikacji (`backend/`, `frontend/`), plików `.env*`, `dev-secrets/*`,
+`frontend/next.config.mjs` ani plików RC powłok.
+
+## Dokumentacja
+
+- [`workspace/docs/INSTALL-FROM-GITHUB.md`](workspace/docs/INSTALL-FROM-GITHUB.md)
+  — instalacja, aktualizacja, weryfikacja i uzasadnienie wyboru gałęzi `testy`,
+- [`workspace/docs/BRA-001-protocol.md`](workspace/docs/BRA-001-protocol.md)
+  — kontrakt Issue, CLI, claim, raporty i ograniczenia gwarancji,
+- [`workspace/docs/operations.md`](workspace/docs/operations.md) — obsługa
+  codzienna dla właściciela, `brao` (OpenCode, VM) i `bra` (Codex, Mac),
+- [`workspace/docs/mac-codex-install.md`](workspace/docs/mac-codex-install.md)
+  — instalacja i weryfikacja wykonawcy `bra` na macOS,
+- [`workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md`](workspace/reports/2026-12-25-braggly-protocol-wdrozenie.md)
+  — raport wdrożeniowy.
+
+## Bezpieczeństwo
+
+Repozytorium jest publiczne; nie umieszczaj w nim sekretów, wartości `.env*`
+ani plików `dev-secrets/*`. Instalator odrzuca niedozwolone ścieżki i wymaga
+obecności wszystkich plików protokołu.

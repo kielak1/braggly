@@ -1,0 +1,52 @@
+{
+  "schema": "braggly-protocol-config-v1",
+  "project": "BRA",
+  "github_repo": "kielak1/braggly",
+  "issue_schema": "braggly-dispatch-v1",
+  "reports_dir": "reports",
+  "state_dir": ".braggly",
+  "executors": {
+    "bra": {
+      "kind": "codex",
+      "alias": "bra",
+      "platform": "Darwin",
+      "hosts": [],
+      "label": "executor:bra",
+      "branch": null,
+      "dev": {
+        "frontend": "https://bragglydev.kielak.com",
+        "backend": "https://bragglybackenddev.kielak.com"
+      }
+    },
+    "brao": {
+      "kind": "opencode",
+      "alias": "brao",
+      "platform": "Linux",
+      "hosts": ["lai-agent", "lima-lai-agent"],
+      "label": "executor:brao",
+      "branch": "lai/development",
+      "dev": {
+        "frontend": "https://braggly-lai.kielak.com",
+        "backend": "https://bragglybackend-lai.kielak.com"
+      }
+    }
+  },
+  "status_labels": {
+    "approved": "status:approved",
+    "in-progress": "status:in-progress",
+    "review": "status:review",
+    "blocked": "status:blocked"
+  },
+  "active_statuses": ["approved", "in-progress"],
+  "terminal_statuses": ["review", "blocked"],
+  "repos": {
+    "backend": {
+      "repo": "kielak1/braggly",
+      "path": "backend"
+    },
+    "frontend": {
+      "repo": "kielak1/braggly-frontend",
+      "path": "frontend"
+    }
+  }
+}
